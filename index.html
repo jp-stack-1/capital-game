@@ -6,15 +6,13 @@
   <title>핑핑곰의 3D 스피드 수도 퀴즈</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Jua&family=Noto+Sans+KR:wght@500;700;900&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --pink-100: #ffe3ee;
-      --pink-300: #ff94c2;
-      --pink-500: #ef478f;
-      --mint-400: #34d399;
-      --yellow-400: #fbbf24;
-      --coral-500: #f43f5e;
-      --ink: #4a2e3d;
+      --font-display: "Jua", "Fredoka", "Noto Sans KR", sans-serif;
+      --font-body: "Noto Sans KR", sans-serif;
     }
 
     * {
@@ -29,513 +27,1007 @@
       width: 100%;
       height: 100%;
       overflow: hidden;
-      font-family: "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", "Pretendard", system-ui, sans-serif;
-      background: linear-gradient(180deg, #ffe5f1 0%, #fff7e6 55%, #dffaf0 100%);
-      color: var(--ink);
+      font-family: var(--font-body);
+      background: linear-gradient(160deg, #ffe3f1 0%, #fff6d6 35%, #dff6ff 70%, #efe1ff 100%);
+      color: #4a2b4d;
     }
 
-    /* Fullscreen 3D Canvas */
     #canvas-container {
       position: fixed;
       inset: 0;
-      width: 100vw;
-      height: 100vh;
-      z-index: 1;
+      width: 100%;
+      height: 100%;
+      z-index: 0;
+      pointer-events: none;
     }
-    canvas {
+
+    #canvas-container canvas {
       display: block;
       width: 100%;
       height: 100%;
     }
 
-    /* Cute Screen Flash Overlay */
-    #flash-overlay {
-      position: fixed;
-      inset: 0;
-      pointer-events: none;
-      z-index: 40;
-      opacity: 0;
-    }
-    #flash-overlay.correct {
-      background: radial-gradient(circle, rgba(255,255,255,0.92) 0%, rgba(255,194,218,0.65) 50%, rgba(174,240,220,0.4) 100%);
-      animation: flashCorrect 520ms ease-out forwards;
-    }
-    #flash-overlay.wrong {
-      background: radial-gradient(circle, rgba(255,240,243,0.75) 0%, rgba(253,164,175,0.5) 60%, rgba(244,63,94,0.28) 100%);
-      animation: flashWrong 380ms ease-out forwards;
-    }
-    @keyframes flashCorrect {
-      0% { opacity: 0.95; }
-      35% { opacity: 0.6; }
-      100% { opacity: 0; }
-    }
-    @keyframes flashWrong {
-      0% { opacity: 0.85; }
-      100% { opacity: 0; }
+    /* Fallback 2D cute animated backdrop if WebGL is unavailable */
+    .webgl-fallback-bg {
+      background: radial-gradient(circle at 20% 20%, #ffd6eb 0%, transparent 45%),
+                  radial-gradient(circle at 80% 30%, #c8f3ff 0%, transparent 45%),
+                  radial-gradient(circle at 50% 80%, #fff0b8 0%, transparent 50%),
+                  linear-gradient(180deg, #ffe8f5 0%, #e4f7ff 100%);
     }
 
-    /* Glassmorphism UI Layer */
-    .ui-layer {
+    #ui-root {
       position: fixed;
       inset: 0;
-      z-index: 20;
-      pointer-events: none;
+      z-index: 10;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
-      padding: 12px 14px calc(64px + env(safe-area-inset-bottom, 0px));
+      padding: max(12px, env(safe-area-inset-top, 0px)) 14px calc(64px + env(safe-area-inset-bottom, 0px)) 14px;
+      pointer-events: none;
+      overflow-y: auto;
     }
 
-    .pointer-auto { pointer-events: auto; }
+    .pointer-auto {
+      pointer-events: auto;
+    }
+
+    .font-title {
+      font-family: var(--font-display);
+      letter-spacing: 0.01em;
+    }
 
     .glass {
-      background: rgba(255, 252, 248, 0.78);
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
-      border: 2px solid rgba(255, 255, 255, 0.9);
-      box-shadow: 0 10px 26px rgba(239, 71, 143, 0.14);
+      background: rgba(255, 255, 255, 0.86);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 2px solid rgba(255, 255, 255, 0.95);
+      box-shadow: 0 10px 28px rgba(255, 118, 178, 0.22), 0 2px 8px rgba(130, 90, 200, 0.12);
     }
 
-    .screen {
-      display: none;
-      width: 100%;
-      height: 100%;
-      flex-direction: column;
-    }
-    .screen.active {
-      display: flex;
-      animation: fadeUp 0.28s ease-out;
-    }
-    @keyframes fadeUp {
-      from { opacity: 0; transform: translateY(8px); }
-      to { opacity: 1; transform: translateY(0); }
-    }
-
-    /* Timer bar */
-    .timer-track {
-      width: 100%;
-      height: 10px;
-      background: rgba(255, 255, 255, 0.65);
-      border-radius: 999px;
-      overflow: hidden;
-      border: 1.5px solid rgba(255, 255, 255, 0.9);
-    }
-    .timer-fill {
-      height: 100%;
-      width: 100%;
-      border-radius: 999px;
-      background: linear-gradient(90deg, #34d399, #6ee7b7);
-      transition: width 0.06s linear, background 0.25s ease;
-    }
-    .timer-fill.warn {
-      background: linear-gradient(90deg, #fbbf24, #fde047);
-    }
-    .timer-fill.danger {
-      background: linear-gradient(90deg, #f43f5e, #fda4af);
-    }
-
-    /* Buttons */
-    .diff-btn {
-      transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease;
-      cursor: pointer;
-    }
-    .diff-btn:active { transform: scale(0.97); }
-    .diff-btn.selected {
-      border-color: #ff6aa8 !important;
-      background: rgba(255, 240, 246, 0.95) !important;
-      box-shadow: 0 6px 18px rgba(239, 71, 143, 0.2);
-    }
-
-    .primary-btn {
-      background: linear-gradient(180deg, #ff7eb6 0%, #ef478f 100%);
-      box-shadow: 0 5px 0 #c92d72, 0 12px 24px rgba(239, 71, 143, 0.3);
-      transition: transform 0.1s ease, box-shadow 0.1s ease;
-      cursor: pointer;
-    }
-    .primary-btn:active {
-      transform: translateY(3px);
-      box-shadow: 0 2px 0 #c92d72, 0 6px 12px rgba(239, 71, 143, 0.25);
-    }
-
-    .option-btn {
-      background: rgba(255, 255, 255, 0.88);
+    .glass-soft {
+      background: rgba(255, 255, 255, 0.72);
       backdrop-filter: blur(8px);
-      border: 2.5px solid #ffc2da;
-      box-shadow: 0 4px 0 rgba(255, 194, 218, 0.85), 0 8px 16px rgba(74, 46, 61, 0.08);
-      transition: transform 0.1s ease, background 0.18s ease, border-color 0.18s ease;
+      -webkit-backdrop-filter: blur(8px);
+      border: 2px solid rgba(255, 255, 255, 0.9);
+      box-shadow: 0 6px 18px rgba(255, 120, 180, 0.16);
+    }
+
+    /* Rainbow timer bar */
+    #timer-fill {
+      background: linear-gradient(90deg, #ff6fb5 0%, #ffbe55 30%, #ffe65c 52%, #5ce8c6 78%, #67b8ff 100%);
+      background-size: 200% 100%;
+      animation: rainbowShift 2.8s linear infinite;
+      transition: width 0.08s linear;
+    }
+
+    @keyframes rainbowShift {
+      0% { background-position: 0% 50%; }
+      100% { background-position: 200% 50%; }
+    }
+
+    /* Candy-pop choice buttons */
+    .choice-btn {
+      position: relative;
+      border-radius: 18px;
+      padding: 12px 14px;
+      font-weight: 800;
+      font-size: 1rem;
+      color: #ffffff;
+      border: 3px solid rgba(255, 255, 255, 0.92);
+      box-shadow: 0 6px 0 rgba(0, 0, 0, 0.12), 0 10px 18px rgba(0, 0, 0, 0.12);
+      transition: transform 0.12s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.12s ease, opacity 0.2s ease, filter 0.2s ease;
+      cursor: pointer;
+      text-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+      line-height: 1.25;
+      min-height: 54px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+    }
+
+    .choice-btn:active:not(:disabled) {
+      transform: translateY(4px) scale(0.98);
+      box-shadow: 0 2px 0 rgba(0, 0, 0, 0.12), 0 4px 10px rgba(0, 0, 0, 0.1);
+    }
+
+    .choice-btn:disabled {
+      cursor: default;
+    }
+
+    .choice-0 { background: linear-gradient(135deg, #ff7eb6 0%, #ff4f9a 100%); }
+    .choice-1 { background: linear-gradient(135deg, #5cc8ff 0%, #3d9bff 100%); }
+    .choice-2 { background: linear-gradient(135deg, #ffbe55 0%, #ff8c42 100%); }
+    .choice-3 { background: linear-gradient(135deg, #b388ff 0%, #8e5cff 100%); }
+
+    .choice-correct {
+      background: linear-gradient(135deg, #42e695 0%, #1ec773 100%) !important;
+      transform: scale(1.04) !important;
+      box-shadow: 0 0 0 4px #fff7a8, 0 8px 22px rgba(30, 199, 115, 0.45) !important;
+      z-index: 2;
+    }
+
+    .choice-wrong {
+      background: linear-gradient(135deg, #ff7a85 0%, #e63950 100%) !important;
+      animation: shakeX 0.36s ease;
+    }
+
+    .choice-dim {
+      opacity: 0.45;
+      filter: grayscale(25%);
+    }
+
+    @keyframes shakeX {
+      0%, 100% { transform: translateX(0); }
+      22% { transform: translateX(-7px); }
+      44% { transform: translateX(7px); }
+      66% { transform: translateX(-5px); }
+      88% { transform: translateX(5px); }
+    }
+
+    /* Pill buttons for modes & regions */
+    .pill-btn {
+      border-radius: 9999px;
+      padding: 6px 12px;
+      font-size: 0.8rem;
+      font-weight: 800;
+      border: 2px solid rgba(255, 255, 255, 0.9);
+      background: rgba(255, 255, 255, 0.72);
+      color: #6b4172;
+      transition: all 0.15s ease;
       cursor: pointer;
     }
-    .option-btn:nth-child(2) { border-color: #fde68a; box-shadow: 0 4px 0 #fde68a, 0 8px 16px rgba(74, 46, 61, 0.08); }
-    .option-btn:nth-child(3) { border-color: #bae6fd; box-shadow: 0 4px 0 #bae6fd, 0 8px 16px rgba(74, 46, 61, 0.08); }
-    .option-btn:nth-child(4) { border-color: #ddd6fe; box-shadow: 0 4px 0 #ddd6fe, 0 8px 16px rgba(74, 46, 61, 0.08); }
-    .option-btn:active:not(:disabled) { transform: translateY(2px); }
-    .option-btn:disabled { cursor: default; }
-    .option-btn.correct {
-      background: linear-gradient(180deg, #6ee7b7, #10b981) !important;
-      border-color: #059669 !important;
-      color: #fff !important;
-      box-shadow: 0 4px 0 #047857, 0 10px 22px rgba(16, 185, 129, 0.35) !important;
-    }
-    .option-btn.wrong {
-      background: linear-gradient(180deg, #fda4af, #f43f5e) !important;
-      border-color: #e11d48 !important;
-      color: #fff !important;
-      box-shadow: 0 4px 0 #be123c !important;
-    }
-    .option-btn.dimmed { opacity: 0.48; }
 
-    .shake {
-      animation: shakeAnim 0.36s ease-in-out;
-    }
-    @keyframes shakeAnim {
-      0%, 100% { transform: translateX(0); }
-      20% { transform: translateX(-8px); }
-      40% { transform: translateX(8px); }
-      60% { transform: translateX(-5px); }
-      80% { transform: translateX(5px); }
+    .pill-btn.active {
+      background: linear-gradient(135deg, #ff77b7 0%, #ffa966 100%);
+      color: #ffffff;
+      border-color: #ffffff;
+      box-shadow: 0 4px 12px rgba(255, 119, 183, 0.4);
+      transform: translateY(-1px);
     }
 
-    #landmark-badge {
-      transition: transform 0.35s cubic-bezier(0.22, 1.5, 0.36, 1), opacity 0.25s ease;
-    }
-    #landmark-badge.show {
-      opacity: 1;
-      transform: translateY(0) scale(1);
-    }
-    #landmark-badge.hide {
-      opacity: 0;
-      transform: translateY(12px) scale(0.8);
+    .pill-mode.active {
+      background: linear-gradient(135deg, #6dc9ff 0%, #9b7bff 100%);
+      color: #ffffff;
+      border-color: #ffffff;
+      box-shadow: 0 4px 12px rgba(109, 201, 255, 0.42);
     }
 
-    .score-popup {
+    .btn-primary-candy {
+      background: linear-gradient(135deg, #ff6fb5 0%, #ff9966 55%, #ffd95a 100%);
+      color: #ffffff;
+      border: 3px solid #ffffff;
+      border-radius: 9999px;
+      box-shadow: 0 6px 0 #e05297, 0 12px 24px rgba(255, 111, 181, 0.42);
+      text-shadow: 0 2px 4px rgba(170, 50, 100, 0.35);
+      transition: transform 0.12s ease, box-shadow 0.12s ease;
+      cursor: pointer;
+    }
+
+    .btn-primary-candy:active {
+      transform: translateY(4px);
+      box-shadow: 0 2px 0 #e05297, 0 5px 12px rgba(255, 111, 181, 0.35);
+    }
+
+    /* Pastel pink flash overlay on correct answer */
+    #flash-overlay {
       position: fixed;
-      z-index: 45;
+      inset: 0;
+      z-index: 30;
       pointer-events: none;
-      font-size: 24px;
-      font-weight: 900;
-      color: #059669;
-      text-shadow: 0 2px 0 #fff, 0 4px 12px rgba(16, 185, 129, 0.35);
-      animation: floatScore 0.9s ease-out forwards;
-      white-space: nowrap;
+      opacity: 0;
+      background: radial-gradient(circle, rgba(255, 255, 255, 0.9) 0%, rgba(255, 182, 224, 0.65) 55%, rgba(255, 128, 196, 0.35) 100%);
     }
-    @keyframes floatScore {
-      0% { opacity: 1; transform: translate(-50%, 0) scale(0.75); }
-      30% { opacity: 1; transform: translate(-50%, -20px) scale(1.15); }
-      100% { opacity: 0; transform: translate(-50%, -70px) scale(1); }
+
+    #flash-overlay.flash-active {
+      animation: pinkFlash 0.55s ease-out forwards;
+    }
+
+    @keyframes pinkFlash {
+      0% { opacity: 0.95; }
+      100% { opacity: 0; }
+    }
+
+    /* Floating score popup */
+    #score-popup {
+      position: fixed;
+      left: 50%;
+      top: 34%;
+      transform: translate(-50%, -50%) scale(0.6);
+      z-index: 35;
+      pointer-events: none;
+      opacity: 0;
+      font-family: var(--font-display);
+      text-shadow: 0 4px 0 #ffffff, 0 8px 18px rgba(255, 80, 160, 0.45);
+    }
+
+    #score-popup.popup-active {
+      animation: popupFloat 0.95s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    @keyframes popupFloat {
+      0% { opacity: 0; transform: translate(-50%, -20%) scale(0.5); }
+      22% { opacity: 1; transform: translate(-50%, -55%) scale(1.18); }
+      75% { opacity: 1; transform: translate(-50%, -85%) scale(1.0); }
+      100% { opacity: 0; transform: translate(-50%, -115%) scale(0.9); }
+    }
+
+    /* Combo pulse */
+    .combo-pop {
+      animation: comboPop 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    @keyframes comboPop {
+      0% { transform: scale(1); }
+      50% { transform: scale(1.22); }
+      100% { transform: scale(1); }
+    }
+
+    .hidden-screen {
+      display: none !important;
+    }
+
+    /* Cute sparkle stickers on flash */
+    .float-sticker {
+      position: fixed;
+      z-index: 32;
+      pointer-events: none;
+      font-size: 1.9rem;
+      animation: stickerBurst 0.9s ease-out forwards;
+    }
+    @keyframes stickerBurst {
+      0% { opacity: 1; transform: translate(0, 0) scale(0.5) rotate(0deg); }
+      100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(1.35) rotate(var(--rot)); }
     }
   </style>
 </head>
 <body>
-  <!-- 3D World Container -->
-  <div id="canvas-container" aria-hidden="true"></div>
+  <!-- 3D Canvas Container -->
+  <div id="canvas-container"></div>
 
-  <!-- Screen Flash Overlay -->
-  <div id="flash-overlay" aria-hidden="true"></div>
+  <!-- Pastel Pink Flash Overlay -->
+  <div id="flash-overlay"></div>
 
-  <!-- UI Overlay -->
-  <div class="ui-layer">
+  <!-- Floating Score Popup -->
+  <div id="score-popup" class="text-4xl sm:text-5xl font-black text-pink-500">+150</div>
+
+  <!-- Main UI Root (includes Netlify bottom banner safe padding) -->
+  <div id="ui-root">
     <!-- Top Utility Bar -->
-    <div class="flex items-center justify-between w-full max-w-lg mx-auto">
-      <div class="glass pointer-auto rounded-full px-3.5 py-1.5 text-xs sm:text-sm font-black text-pink-500 flex items-center gap-1.5">
+    <div class="flex items-center justify-between w-full max-w-lg mx-auto gap-2 shrink-0">
+      <button id="top-home-btn" type="button" class="glass pointer-auto rounded-full px-3.5 py-1.5 text-xs sm:text-sm font-black text-pink-500 flex items-center gap-1.5 active:scale-95 transition cursor-pointer">
         <span>🧸</span>
-        <span>핑핑곰 3D 수도 퀴즈</span>
-      </div>
-      <button id="sound-toggle" type="button" class="glass pointer-auto rounded-full px-3 py-1.5 text-xs font-extrabold text-pink-500 flex items-center gap-1 active:scale-95 transition">
-        <span id="sound-icon">🔊</span>
-        <span id="sound-text">ON</span>
+        <span class="font-title text-sm sm:text-base">핑핑곰 3D 수도 퀴즈</span>
       </button>
+      <div class="flex items-center gap-1.5">
+        <button id="bgm-toggle" type="button" class="glass pointer-auto rounded-full px-3 py-1.5 text-xs font-extrabold text-pink-500 flex items-center gap-1 active:scale-95 transition cursor-pointer">
+          <span id="bgm-icon">🎵</span>
+          <span id="bgm-text">ON</span>
+        </button>
+        <button id="sound-toggle" type="button" class="glass pointer-auto rounded-full px-3 py-1.5 text-xs font-extrabold text-pink-500 flex items-center gap-1 active:scale-95 transition cursor-pointer">
+          <span id="sound-icon">🔊</span>
+          <span id="sound-text">ON</span>
+        </button>
+      </div>
     </div>
 
-    <!-- START SCREEN -->
-    <section id="start-screen" class="screen active justify-between w-full max-w-lg mx-auto pt-4">
-      <div class="text-center mt-2">
-        <div class="inline-block glass rounded-full px-3 py-1 text-[11px] font-extrabold text-pink-500 mb-1.5">
-          LOW-POLY 3D 스피드 챌린지
-        </div>
-        <h1 class="text-3xl sm:text-4xl font-black text-pink-500 leading-tight drop-shadow-[0_2px_0_rgba(255,255,255,0.95)]">
-          핑핑곰의 3D<br />스피드 수도 퀴즈
-        </h1>
-        <p class="text-xs sm:text-sm font-bold text-[#6e4b5e] mt-1 drop-shadow-[0_1px_0_rgba(255,255,255,0.9)]">
-          정답을 맞추면 해당 수도의 3D 명물이 뿅! 나타나요 💗
-        </p>
-      </div>
+    <!-- Center / Bottom Dynamic Screens -->
+    <div class="w-full max-w-lg mx-auto flex-1 flex flex-col justify-end sm:justify-center my-2">
 
-      <!-- Spacer so the 3D bear & floating island shine in the middle -->
-      <div class="flex-1 min-h-[160px]"></div>
-
-      <!-- Bottom Start Controls -->
-      <div class="pointer-auto glass rounded-3xl p-3.5 flex flex-col gap-2.5">
-        <div class="grid grid-cols-3 gap-2" role="radiogroup" aria-label="난이도 선택">
-          <button type="button" class="diff-btn selected rounded-2xl border-2 border-pink-200 bg-white/80 py-2.5 px-2 text-center" data-mode="easy">
-            <div class="text-lg">🌸</div>
-            <div class="text-xs font-black text-[#4a2e3d]">쉬움</div>
-            <div class="text-[11px] font-bold text-pink-500">10초 · 10문제</div>
-          </button>
-          <button type="button" class="diff-btn rounded-2xl border-2 border-amber-200 bg-white/80 py-2.5 px-2 text-center" data-mode="normal">
-            <div class="text-lg">⭐</div>
-            <div class="text-xs font-black text-[#4a2e3d]">보통</div>
-            <div class="text-[11px] font-bold text-amber-600">7초 · 12문제</div>
-          </button>
-          <button type="button" class="diff-btn rounded-2xl border-2 border-emerald-200 bg-white/80 py-2.5 px-2 text-center" data-mode="speed">
-            <div class="text-lg">⚡</div>
-            <div class="text-xs font-black text-[#4a2e3d]">스피드</div>
-            <div class="text-[11px] font-bold text-emerald-600">5초 · 15문제</div>
-          </button>
+      <!-- ==================== START SCREEN ==================== -->
+      <section id="screen-start" class="pointer-auto glass rounded-3xl p-4 sm:p-6 flex flex-col gap-3.5 mt-auto sm:mt-0">
+        <div class="text-center">
+          <div class="inline-flex items-center gap-1.5 bg-gradient-to-r from-pink-100 via-yellow-100 to-sky-100 text-pink-500 text-xs font-extrabold px-3 py-1 rounded-full mb-1.5 border border-white">
+            <span>🌍 전 세계 195개국</span>
+            <span>·</span>
+            <span>🏰 3D 명물 팝업</span>
+          </div>
+          <h1 class="font-title text-3xl sm:text-4xl text-transparent bg-clip-text bg-gradient-to-r from-pink-500 via-orange-400 to-purple-500 drop-shadow-sm leading-tight">
+            핑핑곰의 3D<br />스피드 수도 퀴즈
+          </h1>
+          <p class="text-xs sm:text-sm font-bold text-purple-400 mt-1">
+            문제를 맞히면 반짝이는 플래시와 3D 명물이 뿅! ✨
+          </p>
         </div>
-        <button id="start-btn" type="button" class="primary-btn w-full rounded-2xl py-3.5 text-base sm:text-lg font-black text-white">
-          게임 시작하기 💗
+
+        <!-- Mode Selector -->
+        <div>
+          <div class="text-xs font-black text-pink-500 mb-1.5 flex items-center gap-1">
+            <span>🎮</span><span>게임 모드</span>
+          </div>
+          <div id="mode-group" class="grid grid-cols-2 gap-1.5">
+            <button type="button" data-mode="speed" class="pill-btn pill-mode active">⚡ 스피드 퀴즈</button>
+            <button type="button" data-mode="survival" class="pill-btn pill-mode">💖 서바이벌 (하트 3)</button>
+            <button type="button" data-mode="timeattack" class="pill-btn pill-mode">⏱️ 타임어택 (60초)</button>
+            <button type="button" data-mode="practice" class="pill-btn pill-mode">📚 연습 모드</button>
+          </div>
+        </div>
+
+        <!-- Difficulty Selector (only shown for Speed Quiz) -->
+        <div id="difficulty-wrap">
+          <div class="text-xs font-black text-pink-500 mb-1.5 flex items-center gap-1">
+            <span>🌈</span><span>제한시간 (스피드 퀴즈)</span>
+          </div>
+          <div id="diff-group" class="grid grid-cols-3 gap-1.5">
+            <button type="button" data-diff="easy" class="pill-btn active">쉬움 10초</button>
+            <button type="button" data-diff="normal" class="pill-btn">보통 7초</button>
+            <button type="button" data-diff="hard" class="pill-btn">도전 5초</button>
+          </div>
+        </div>
+
+        <!-- Region Filter Pills -->
+        <div>
+          <div class="text-xs font-black text-pink-500 mb-1.5 flex items-center justify-between">
+            <span>🗺️ 대륙 선택</span>
+            <span id="pool-count-label" class="text-[11px] font-bold text-purple-400">195개국 출제</span>
+          </div>
+          <div id="region-group" class="flex flex-wrap gap-1.5">
+            <button type="button" data-region="all" class="pill-btn active">전 세계</button>
+            <button type="button" data-region="asia" class="pill-btn">아시아</button>
+            <button type="button" data-region="europe" class="pill-btn">유럽</button>
+            <button type="button" data-region="americas" class="pill-btn">아메리카</button>
+            <button type="button" data-region="africa" class="pill-btn">아프리카</button>
+            <button type="button" data-region="oceania" class="pill-btn">오세아니아</button>
+          </div>
+        </div>
+
+        <button id="start-btn" type="button" class="btn-primary-candy w-full py-3.5 text-xl font-title tracking-wide mt-1">
+          ✨ 게임 시작하기! ✨
         </button>
-        <div class="text-center text-xs font-extrabold text-[#7c586b]">
-          👑 최고 기록: <span id="best-score-start">0</span>점
-        </div>
-      </div>
-    </section>
+      </section>
 
-    <!-- QUIZ SCREEN -->
-    <section id="quiz-screen" class="screen justify-between w-full max-w-lg mx-auto pt-2.5">
-      <!-- Top HUD + Question -->
-      <div class="flex flex-col gap-2">
-        <div class="timer-track">
-          <div id="timer-fill" class="timer-fill"></div>
-        </div>
-
-        <div class="flex items-center justify-between gap-2 text-xs font-black">
-          <div class="flex items-center gap-1.5">
-            <div id="hearts" class="glass rounded-full px-2.5 py-1 flex gap-0.5 text-sm"></div>
-            <div id="score-pill" class="glass rounded-full px-2.5 py-1 text-amber-600">⭐ 0</div>
-          </div>
-          <div class="flex items-center gap-1.5">
-            <div id="q-counter" class="glass rounded-full px-2.5 py-1 text-pink-500">1 / 10</div>
-            <div id="time-pill" class="glass rounded-full px-2.5 py-1 text-emerald-600 tabular-nums min-w-[54px] text-center">⏱ 10.0</div>
-          </div>
-        </div>
-
-        <!-- Question Card -->
-        <div id="question-card" class="glass rounded-3xl px-4 py-2.5 text-center mx-auto w-full max-w-[340px]">
-          <div class="flex items-center justify-center gap-2.5">
-            <span id="flag-display" class="text-4xl sm:text-5xl leading-none drop-shadow">🇰🇷</span>
-            <div class="text-left">
-              <div class="text-[11px] font-extrabold text-pink-500">이 나라의 수도는?</div>
-              <h2 id="country-name" class="text-xl sm:text-2xl font-black text-[#4a2e3d] leading-tight">대한민국</h2>
+      <!-- ==================== GAME SCREEN ==================== -->
+      <section id="screen-game" class="hidden-screen flex flex-col justify-between gap-2.5 flex-1">
+        <!-- Top HUD inside Game -->
+        <div class="flex flex-col gap-2 mt-1">
+          <div class="flex items-center justify-between gap-2">
+            <div class="glass-soft rounded-full px-3 py-1 flex items-center gap-2 text-xs sm:text-sm font-black text-purple-600">
+              <span id="hud-progress">1 / 15</span>
+              <span id="hud-hearts" class="hidden text-pink-500 tracking-tight">❤️❤️❤️</span>
+            </div>
+            <div id="hud-combo-badge" class="hidden glass-soft rounded-full px-3 py-1 text-xs sm:text-sm font-black text-orange-500 bg-yellow-100/90">
+              🔥 <span id="hud-combo">2</span> COMBO
+            </div>
+            <div class="glass-soft rounded-full px-3 py-1 text-xs sm:text-sm font-black text-pink-500">
+              ⭐ <span id="hud-score">0</span>
             </div>
           </div>
-          <div id="combo-badge" class="hidden mt-1.5 inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-pink-500 to-amber-400 px-3 py-0.5 text-[11px] font-black text-white"></div>
-        </div>
-      </div>
 
-      <!-- Center: 3D Showcase Area + Landmark Badge -->
-      <div class="flex-1 flex flex-col items-center justify-end pb-3 min-h-[120px]">
-        <div id="landmark-badge" class="hide glass rounded-full px-4 py-1.5 text-xs sm:text-sm font-black text-pink-600 shadow-lg">
-          🗼 에펠탑 등장!
-        </div>
-      </div>
-
-      <!-- Bottom 2x2 Options -->
-      <div id="options-grid" class="pointer-auto grid grid-cols-2 gap-2.5 w-full"></div>
-    </section>
-
-    <!-- RESULT SCREEN -->
-    <section id="result-screen" class="screen justify-between w-full max-w-lg mx-auto pt-4">
-      <div class="text-center mt-2">
-        <div id="rank-badge" class="inline-flex items-center gap-1.5 glass rounded-full px-4 py-1.5 text-sm font-black text-pink-500">
-          👑 수도 천재 핑핑곰
-        </div>
-      </div>
-
-      <div class="flex-1 min-h-[120px]"></div>
-
-      <div class="pointer-auto glass rounded-3xl p-4 flex flex-col gap-3 text-center">
-        <div>
-          <div class="text-xs font-extrabold text-[#7c586b]">최종 점수</div>
-          <div id="final-score" class="text-4xl font-black text-pink-500 leading-tight my-0.5">0</div>
-          <div id="new-record-badge" class="hidden inline-block rounded-full bg-amber-200 px-2.5 py-0.5 text-[11px] font-black text-amber-800">
-            🎉 NEW 최고 기록!
+          <!-- Rainbow Timer Bar -->
+          <div id="timer-bar-wrap" class="w-full h-4 glass-soft rounded-full overflow-hidden p-0.5 relative">
+            <div id="timer-fill" class="h-full rounded-full w-full"></div>
+            <div id="timer-text" class="absolute inset-0 flex items-center justify-center text-[10px] font-black text-purple-700 drop-shadow-sm">
+              10.0초
+            </div>
           </div>
+
+          <!-- Landmark Reveal Toast -->
+          <div id="landmark-toast" class="hidden self-center glass rounded-full px-4 py-1 text-xs sm:text-sm font-black text-pink-500">
+            🏰 남산서울타워 등장!
+          </div>
+        </div>
+
+        <!-- Question & 4 Choices Card (Anchored Bottom so 3D Bear & Landmark shine above!) -->
+        <div class="pointer-auto glass rounded-3xl p-3.5 sm:p-5 flex flex-col gap-3 mt-auto">
+          <div class="text-center">
+            <div class="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-purple-500 bg-purple-50 px-2.5 py-0.5 rounded-full border border-purple-100">
+              <span id="q-region">아시아</span>
+              <span>·</span>
+              <span id="q-mode-label">스피드 퀴즈</span>
+            </div>
+            <h2 id="q-country" class="font-title text-2xl sm:text-3xl text-purple-900 mt-1 leading-snug">
+              대한민국
+            </h2>
+            <p class="text-xs font-bold text-pink-400">의 수도는 어디일까요?</p>
+          </div>
+
+          <div id="choices-grid" class="grid grid-cols-2 gap-2.5">
+            <button type="button" data-idx="0" class="choice-btn choice-0">서울</button>
+            <button type="button" data-idx="1" class="choice-btn choice-1">도쿄</button>
+            <button type="button" data-idx="2" class="choice-btn choice-2">베이징</button>
+            <button type="button" data-idx="3" class="choice-btn choice-3">방콕</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== RESULT SCREEN ==================== -->
+      <section id="screen-result" class="hidden-screen pointer-auto glass rounded-3xl p-5 sm:p-6 flex flex-col gap-4 text-center mt-auto sm:mt-0">
+        <div>
+          <div id="res-emoji" class="text-5xl mb-1">🎉</div>
+          <h2 id="res-title" class="font-title text-3xl text-transparent bg-clip-text bg-gradient-to-r from-pink-500 to-purple-500">
+            정말 잘했어요!
+          </h2>
+          <p id="res-subtitle" class="text-xs sm:text-sm font-bold text-purple-400 mt-1">
+            핑핑곰이 신나서 박수 치고 있어요!
+          </p>
         </div>
 
         <div class="grid grid-cols-3 gap-2">
-          <div class="rounded-2xl bg-white/85 border border-pink-100 py-2">
-            <div id="stat-accuracy" class="text-base font-black text-[#4a2e3d]">0%</div>
-            <div class="text-[10px] font-bold text-[#7c586b]">정답률</div>
+          <div class="glass-soft rounded-2xl p-2.5">
+            <div class="text-[11px] font-bold text-purple-400">최종 점수</div>
+            <div id="res-score" class="font-title text-2xl text-pink-500">0</div>
           </div>
-          <div class="rounded-2xl bg-white/85 border border-pink-100 py-2">
-            <div id="stat-correct" class="text-base font-black text-[#4a2e3d]">0 / 0</div>
-            <div class="text-[10px] font-bold text-[#7c586b]">맞힌 문제</div>
+          <div class="glass-soft rounded-2xl p-2.5">
+            <div class="text-[11px] font-bold text-purple-400">정답 수</div>
+            <div id="res-correct" class="font-title text-2xl text-sky-500">0</div>
           </div>
-          <div class="rounded-2xl bg-white/85 border border-pink-100 py-2">
-            <div id="stat-combo" class="text-base font-black text-[#4a2e3d]">0</div>
-            <div class="text-[10px] font-bold text-[#7c586b]">최대 콤보</div>
+          <div class="glass-soft rounded-2xl p-2.5">
+            <div class="text-[11px] font-bold text-purple-400">최고 콤보</div>
+            <div id="res-combo" class="font-title text-2xl text-orange-400">0</div>
           </div>
         </div>
 
-        <button id="retry-btn" type="button" class="primary-btn w-full rounded-2xl py-3.5 text-base font-black text-white">
-          다시 도전하기 🔄
-        </button>
-        <button id="home-btn" type="button" class="w-full rounded-2xl border-2 border-pink-200 bg-white/90 py-2.5 text-sm font-extrabold text-pink-500 active:scale-95 transition cursor-pointer">
-          난이도 선택으로 돌아가기
-        </button>
-      </div>
-    </section>
+        <div class="flex flex-col gap-2">
+          <button id="replay-btn" type="button" class="btn-primary-candy w-full py-3 text-lg font-title">
+            🔄 다시 도전하기!
+          </button>
+          <button id="home-btn" type="button" class="glass-soft w-full py-2.5 rounded-full text-sm font-black text-purple-500 active:scale-95 transition cursor-pointer">
+            🏠 모드 / 대륙 선택으로
+          </button>
+        </div>
+      </section>
+
+    </div>
   </div>
 
   <script>
     /* =====================================================================
-       1. DATA: Countries & Landmarks
+       1. FULL 195-COUNTRY WORLD CAPITALS DATABASE
+          193 UN Member States + Vatican City + Palestine = 195
+          { c: country, k: capital, r: region, t: tier(1|2|3), lm?: landmarkId }
        ===================================================================== */
     const COUNTRIES = [
-      // Tier 1 (Dedicated 3D Landmarks)
-      { flag: "🇰🇷", name: "대한민국", capital: "서울", tier: 1, landmark: "seoul", landmarkLabel: "🗼 남산서울타워 등장!" },
-      { flag: "🇯🇵", name: "일본", capital: "도쿄", tier: 1, landmark: "tokyo", landmarkLabel: "🗼 도쿄타워 등장!" },
-      { flag: "🇫🇷", name: "프랑스", capital: "파리", tier: 1, landmark: "paris", landmarkLabel: "🗼 에펠탑 등장!" },
-      { flag: "🇬🇧", name: "영국", capital: "런던", tier: 1, landmark: "london", landmarkLabel: "🕰️ 빅벤 등장!" },
-      { flag: "🇮🇹", name: "이탈리아", capital: "로마", tier: 1, landmark: "rome", landmarkLabel: "🏛️ 콜로세움 등장!" },
-      { flag: "🇺🇸", name: "미국", capital: "워싱턴 D.C.", tier: 1, landmark: "washington", landmarkLabel: "🗽 워싱턴 기념탑 등장!" },
-      { flag: "🇪🇬", name: "이집트", capital: "카이로", tier: 1, landmark: "cairo", landmarkLabel: "🔺 대피라미드 등장!" },
-      { flag: "🇦🇺", name: "호주", capital: "캔버라", tier: 1, landmark: "sydney", landmarkLabel: "🐚 오페라 하우스 등장!" },
-      { flag: "🇧🇷", name: "브라질", capital: "브라질리아", tier: 1, landmark: "rio", landmarkLabel: "✨ 그리스도상 등장!" },
-      { flag: "🇩🇪", name: "독일", capital: "베를린", tier: 1, landmark: "berlin", landmarkLabel: "🏛️ 브란덴부르크 문 등장!" },
-      { flag: "🇨🇳", name: "중국", capital: "베이징", tier: 1, landmark: "beijing", landmarkLabel: "🏮 천단공원 등장!" },
-      { flag: "🇹🇭", name: "태국", capital: "방콕", tier: 1, landmark: "bangkok", landmarkLabel: "🛕 황금 불탑 등장!" },
-      // Tier 2 & 3 (Additional countries -> Golden Trophy Arch)
-      { flag: "🇪🇸", name: "스페인", capital: "마드리드", tier: 2, landmark: "trophy", landmarkLabel: "🏆 황금 기념 아치 등장!" },
-      { flag: "🇨🇦", name: "캐나다", capital: "오타와", tier: 2, landmark: "trophy", landmarkLabel: "🏆 황금 기념 아치 등장!" },
-      { flag: "🇳🇱", name: "네덜란드", capital: "암스테르담", tier: 2, landmark: "trophy", landmarkLabel: "🏆 황금 기념 아치 등장!" },
-      { flag: "🇨🇭", name: "스위스", capital: "베른", tier: 2, landmark: "trophy", landmarkLabel: "🏆 황금 기념 아치 등장!" },
-      { flag: "🇬🇷", name: "그리스", capital: "아테네", tier: 2, landmark: "trophy", landmarkLabel: "🏆 황금 기념 아치 등장!" },
-      { flag: "🇵🇹", name: "포르투갈", capital: "리스본", tier: 2, landmark: "trophy", landmarkLabel: "🏆 황금 기념 아치 등장!" },
-      { flag: "🇸🇪", name: "스웨덴", capital: "스톡홀름", tier: 2, landmark: "trophy", landmarkLabel: "🏆 황금 기념 아치 등장!" },
-      { flag: "🇨🇿", name: "체코", capital: "프라하", tier: 2, landmark: "trophy", landmarkLabel: "🏆 황금 기념 아치 등장!" },
-      { flag: "🇻🇳", name: "베트남", capital: "하노이", tier: 2, landmark: "trophy", landmarkLabel: "🏆 황금 기념 아치 등장!" },
-      { flag: "🇹🇷", name: "튀르키예", capital: "앙카라", tier: 2, landmark: "trophy", landmarkLabel: "🏆 황금 기념 아치 등장!" },
-      { flag: "🇮🇳", name: "인도", capital: "뉴델리", tier: 2, landmark: "trophy", landmarkLabel: "🏆 황금 기념 아치 등장!" },
-      { flag: "🇲🇽", name: "멕시코", capital: "멕시코시티", tier: 2, landmark: "trophy", landmarkLabel: "🏆 황금 기념 아치 등장!" },
-      { flag: "🇳🇿", name: "뉴질랜드", capital: "웰링턴", tier: 3, landmark: "trophy", landmarkLabel: "🏆 황금 기념 아치 등장!" },
-      { flag: "🇦🇷", name: "아르헨티나", capital: "부에노스아이레스", tier: 3, landmark: "trophy", landmarkLabel: "🏆 황금 기념 아치 등장!" },
-      { flag: "🇮🇸", name: "아이슬란드", capital: "레이캬비크", tier: 3, landmark: "trophy", landmarkLabel: "🏆 황금 기념 아치 등장!" },
-      { flag: "🇵🇪", name: "페루", capital: "리마", tier: 3, landmark: "trophy", landmarkLabel: "🏆 황금 기념 아치 등장!" },
-      { flag: "🇲🇦", name: "모로코", capital: "라바트", tier: 3, landmark: "trophy", landmarkLabel: "🏆 황금 기념 아치 등장!" },
-      { flag: "🇰🇪", name: "케냐", capital: "나이로비", tier: 3, landmark: "trophy", landmarkLabel: "🏆 황금 기념 아치 등장!" }
+      // ---------------- ASIA (49: 48 UN + Palestine) ----------------
+      { c: "대한민국", k: "서울", r: "asia", t: 1, lm: "seoul" },
+      { c: "일본", k: "도쿄", r: "asia", t: 1, lm: "tokyo" },
+      { c: "중국", k: "베이징", r: "asia", t: 1, lm: "beijing" },
+      { c: "태국", k: "방콕", r: "asia", t: 1, lm: "bangkok" },
+      { c: "베트남", k: "하노이", r: "asia", t: 1 },
+      { c: "인도", k: "뉴델리", r: "asia", t: 1 },
+      { c: "인도네시아", k: "자카르타", r: "asia", t: 1 },
+      { c: "필리핀", k: "마닐라", r: "asia", t: 1 },
+      { c: "말레이시아", k: "쿠알라룸푸르", r: "asia", t: 1 },
+      { c: "싱가포르", k: "싱가포르", r: "asia", t: 1 },
+      { c: "튀르키예", k: "앙카라", r: "asia", t: 1 },
+      { c: "사우디아라비아", k: "리야드", r: "asia", t: 2 },
+      { c: "아랍에미리트", k: "아부다비", r: "asia", t: 2 },
+      { c: "이스라엘", k: "예루살렘", r: "asia", t: 2 },
+      { c: "몽골", k: "울란바토르", r: "asia", t: 2 },
+      { c: "카자흐스탄", k: "아스타나", r: "asia", t: 2 },
+      { c: "우즈베키스탄", k: "타슈켄트", r: "asia", t: 2 },
+      { c: "네팔", k: "카트만두", r: "asia", t: 2 },
+      { c: "파키스탄", k: "이슬라마바드", r: "asia", t: 2 },
+      { c: "방글라데시", k: "다카", r: "asia", t: 2 },
+      { c: "스리랑카", k: "스리자야와르데네푸라코테", r: "asia", t: 3 },
+      { c: "미얀마", k: "네피도", r: "asia", t: 3 },
+      { c: "캄보디아", k: "프놈펜", r: "asia", t: 2 },
+      { c: "라오스", k: "비엔티안", r: "asia", t: 2 },
+      { c: "조선민주주의인민공화국", k: "평양", r: "asia", t: 1 },
+      { c: "이란", k: "테헤란", r: "asia", t: 2 },
+      { c: "이라크", k: "바그다드", r: "asia", t: 2 },
+      { c: "요르단", k: "암만", r: "asia", t: 2 },
+      { c: "레바논", k: "베이루트", r: "asia", t: 2 },
+      { c: "시리아", k: "다마스쿠스", r: "asia", t: 2 },
+      { c: "카타르", k: "도하", r: "asia", t: 2 },
+      { c: "쿠웨이트", k: "쿠웨이트시티", r: "asia", t: 2 },
+      { c: "바레인", k: "마나마", r: "asia", t: 3 },
+      { c: "오만", k: "무스카트", r: "asia", t: 3 },
+      { c: "예멘", k: "사나", r: "asia", t: 3 },
+      { c: "아프가니스탄", k: "카불", r: "asia", t: 2 },
+      { c: "부탄", k: "팀부", r: "asia", t: 3 },
+      { c: "몰디브", k: "말레", r: "asia", t: 2 },
+      { c: "브루나이", k: "반다르스리브가완", r: "asia", t: 3 },
+      { c: "동티모르", k: "딜리", r: "asia", t: 3 },
+      { c: "키르기스스탄", k: "비슈케크", r: "asia", t: 3 },
+      { c: "타지키스탄", k: "두샨베", r: "asia", t: 3 },
+      { c: "투르크메니스탄", k: "아시가바트", r: "asia", t: 3 },
+      { c: "아제르바이잔", k: "바쿠", r: "asia", t: 3 },
+      { c: "아르메니아", k: "예레반", r: "asia", t: 3 },
+      { c: "조지아", k: "트빌리시", r: "asia", t: 3 },
+      { c: "키프로스", k: "니코시아", r: "asia", t: 3 },
+      { c: "팔레스타인", k: "라말라", r: "asia", t: 3 },
+
+      // ---------------- EUROPE (44: 43 UN + Vatican City) ----------------
+      { c: "프랑스", k: "파리", r: "europe", t: 1, lm: "paris" },
+      { c: "영국", k: "런던", r: "europe", t: 1, lm: "london" },
+      { c: "이탈리아", k: "로마", r: "europe", t: 1, lm: "rome" },
+      { c: "독일", k: "베를린", r: "europe", t: 1, lm: "berlin" },
+      { c: "스페인", k: "마드리드", r: "europe", t: 1 },
+      { c: "포르투갈", k: "리스본", r: "europe", t: 1 },
+      { c: "네덜란드", k: "암스테르담", r: "europe", t: 1 },
+      { c: "벨기에", k: "브뤼셀", r: "europe", t: 1 },
+      { c: "스위스", k: "베른", r: "europe", t: 1 },
+      { c: "오스트리아", k: "빈", r: "europe", t: 1 },
+      { c: "러시아", k: "모스크바", r: "europe", t: 1 },
+      { c: "그리스", k: "아테네", r: "europe", t: 1 },
+      { c: "스웨덴", k: "스톡홀름", r: "europe", t: 1 },
+      { c: "노르웨이", k: "오슬로", r: "europe", t: 1 },
+      { c: "덴마크", k: "코펜하겐", r: "europe", t: 1 },
+      { c: "핀란드", k: "헬싱키", r: "europe", t: 1 },
+      { c: "폴란드", k: "바르샤바", r: "europe", t: 2 },
+      { c: "체코", k: "프라하", r: "europe", t: 1 },
+      { c: "헝가리", k: "부다페스트", r: "europe", t: 2 },
+      { c: "아일랜드", k: "더블린", r: "europe", t: 2 },
+      { c: "우크라이나", k: "키이우", r: "europe", t: 2 },
+      { c: "루마니아", k: "부쿠레슈티", r: "europe", t: 2 },
+      { c: "불가리아", k: "소피아", r: "europe", t: 2 },
+      { c: "크로아티아", k: "자그레브", r: "europe", t: 2 },
+      { c: "아이슬란드", k: "레이캬비크", r: "europe", t: 2 },
+      { c: "룩셈부르크", k: "룩셈부르크", r: "europe", t: 2 },
+      { c: "모나코", k: "모나코", r: "europe", t: 2 },
+      { c: "바티칸 시국", k: "바티칸 시국", r: "europe", t: 2 },
+      { c: "슬로바키아", k: "브라티슬라바", r: "europe", t: 3 },
+      { c: "슬로베니아", k: "류블랴나", r: "europe", t: 3 },
+      { c: "세르비아", k: "베오그라드", r: "europe", t: 3 },
+      { c: "보스니아 헤르체고비나", k: "사라예보", r: "europe", t: 3 },
+      { c: "몬테네그로", k: "포드고리차", r: "europe", t: 3 },
+      { c: "북마케도니아", k: "스코페", r: "europe", t: 3 },
+      { c: "알바니아", k: "티라나", r: "europe", t: 3 },
+      { c: "벨라루스", k: "민스크", r: "europe", t: 3 },
+      { c: "몰도바", k: "키시너우", r: "europe", t: 3 },
+      { c: "에스토니아", k: "탈린", r: "europe", t: 3 },
+      { c: "라트비아", k: "리가", r: "europe", t: 3 },
+      { c: "리투아니아", k: "빌뉴스", r: "europe", t: 3 },
+      { c: "몰타", k: "발레타", r: "europe", t: 3 },
+      { c: "안도라", k: "안도라라베야", r: "europe", t: 3 },
+      { c: "리히텐슈타인", k: "파두츠", r: "europe", t: 3 },
+      { c: "산마리노", k: "산마리노", r: "europe", t: 3 },
+
+      // ---------------- AMERICAS (35: 35 UN) ----------------
+      { c: "미국", k: "워싱턴 D.C.", r: "americas", t: 1, lm: "washington" },
+      { c: "캐나다", k: "오타와", r: "americas", t: 1 },
+      { c: "멕시코", k: "멕시코시티", r: "americas", t: 1 },
+      { c: "브라질", k: "브라질리아", r: "americas", t: 1 },
+      { c: "아르헨티나", k: "부에노스아이레스", r: "americas", t: 1 },
+      { c: "칠레", k: "산티아고", r: "americas", t: 2 },
+      { c: "페루", k: "리마", r: "americas", t: 2 },
+      { c: "콜롬비아", k: "보고타", r: "americas", t: 2 },
+      { c: "베네수엘라", k: "카라카스", r: "americas", t: 2 },
+      { c: "에콰도르", k: "키토", r: "americas", t: 2 },
+      { c: "볼리비아", k: "수크레", r: "americas", t: 2 },
+      { c: "파라과이", k: "아순시온", r: "americas", t: 3 },
+      { c: "우루과이", k: "몬테비데오", r: "americas", t: 2 },
+      { c: "쿠바", k: "아바나", r: "americas", t: 2 },
+      { c: "자메이카", k: "킹스턴", r: "americas", t: 2 },
+      { c: "도미니카 공화국", k: "산토도밍고", r: "americas", t: 3 },
+      { c: "아이티", k: "포르토프랭스", r: "americas", t: 3 },
+      { c: "파나마", k: "파나마시티", r: "americas", t: 2 },
+      { c: "코스타리카", k: "산호세", r: "americas", t: 2 },
+      { c: "과테말라", k: "과테말라시티", r: "americas", t: 3 },
+      { c: "온두라스", k: "테구시갈파", r: "americas", t: 3 },
+      { c: "엘살바도르", k: "산살바도르", r: "americas", t: 3 },
+      { c: "니카라과", k: "마나과", r: "americas", t: 3 },
+      { c: "벨리즈", k: "벨모판", r: "americas", t: 3 },
+      { c: "바하마", k: "나소", r: "americas", t: 3 },
+      { c: "바베이도스", k: "브리지타운", r: "americas", t: 3 },
+      { c: "트리니다드 토바고", k: "포트오브스페인", r: "americas", t: 3 },
+      { c: "가이아나", k: "조지타운", r: "americas", t: 3 },
+      { c: "수리남", k: "파라마리보", r: "americas", t: 3 },
+      { c: "앤티가 바부다", k: "세인트존스", r: "americas", t: 3 },
+      { c: "도미니카 연방", k: "로조", r: "americas", t: 3 },
+      { c: "그레나다", k: "세인트조지스", r: "americas", t: 3 },
+      { c: "세인트키츠 네비스", k: "바스테르", r: "americas", t: 3 },
+      { c: "세인트루시아", k: "캐스트리스", r: "americas", t: 3 },
+      { c: "세인트빈센트 그레나딘", k: "킹스타운", r: "americas", t: 3 },
+
+      // ---------------- AFRICA (54: 54 UN) ----------------
+      { c: "이집트", k: "카이로", r: "africa", t: 1, lm: "cairo" },
+      { c: "남아프리카 공화국", k: "프리토리아", r: "africa", t: 1 },
+      { c: "모로코", k: "라바트", r: "africa", t: 2 },
+      { c: "케냐", k: "나이로비", r: "africa", t: 2 },
+      { c: "나이지리아", k: "아부자", r: "africa", t: 2 },
+      { c: "에티오피아", k: "아디스아바바", r: "africa", t: 2 },
+      { c: "알제리", k: "알제", r: "africa", t: 2 },
+      { c: "튀니지", k: "튀니스", r: "africa", t: 2 },
+      { c: "리비아", k: "트리폴리", r: "africa", t: 2 },
+      { c: "가나", k: "아크라", r: "africa", t: 2 },
+      { c: "세네갈", k: "다카르", r: "africa", t: 2 },
+      { c: "탄자니아", k: "도도마", r: "africa", t: 3 },
+      { c: "우간다", k: "캄팔라", r: "africa", t: 3 },
+      { c: "마다가스카르", k: "안타나나리보", r: "africa", t: 3 },
+      { c: "앙골라", k: "루안다", r: "africa", t: 3 },
+      { c: "모잠비크", k: "마푸투", r: "africa", t: 3 },
+      { c: "짐바브웨", k: "하라레", r: "africa", t: 3 },
+      { c: "잠비아", k: "루사카", r: "africa", t: 3 },
+      { c: "보츠와나", k: "가보로네", r: "africa", t: 3 },
+      { c: "나미비아", k: "빈트후크", r: "africa", t: 3 },
+      { c: "콩고 민주 공화국", k: "킨샤사", r: "africa", t: 3 },
+      { c: "콩고 공화국", k: "브라자빌", r: "africa", t: 3 },
+      { c: "카메룬", k: "야운데", r: "africa", t: 3 },
+      { c: "코트디부아르", k: "야무수크로", r: "africa", t: 3 },
+      { c: "수단", k: "하르툼", r: "africa", t: 3 },
+      { c: "남수단", k: "주바", r: "africa", t: 3 },
+      { c: "소말리아", k: "모가디슈", r: "africa", t: 3 },
+      { c: "르완다", k: "키갈리", r: "africa", t: 3 },
+      { c: "부룬디", k: "기테가", r: "africa", t: 3 },
+      { c: "말리", k: "바마코", r: "africa", t: 3 },
+      { c: "니제르", k: "니아메", r: "africa", t: 3 },
+      { c: "차드", k: "은자메나", r: "africa", t: 3 },
+      { c: "부르키나파소", k: "와가두구", r: "africa", t: 3 },
+      { c: "모리타니", k: "누악쇼트", r: "africa", t: 3 },
+      { c: "기니", k: "코나크리", r: "africa", t: 3 },
+      { c: "기니비사우", k: "비사우", r: "africa", t: 3 },
+      { c: "감비아", k: "반줄", r: "africa", t: 3 },
+      { c: "시에라리온", k: "프리타운", r: "africa", t: 3 },
+      { c: "라이베리아", k: "몬로비아", r: "africa", t: 3 },
+      { c: "토고", k: "로메", r: "africa", t: 3 },
+      { c: "베냉", k: "포르토노보", r: "africa", t: 3 },
+      { c: "가봉", k: "리브르빌", r: "africa", t: 3 },
+      { c: "적도 기니", k: "말라보", r: "africa", t: 3 },
+      { c: "중앙아프리카 공화국", k: "방기", r: "africa", t: 3 },
+      { c: "지부티", k: "지부티", r: "africa", t: 3 },
+      { c: "에리트레아", k: "아스마라", r: "africa", t: 3 },
+      { c: "말라위", k: "릴롱궤", r: "africa", t: 3 },
+      { c: "레소토", k: "마세루", r: "africa", t: 3 },
+      { c: "에스와티니", k: "음바바네", r: "africa", t: 3 },
+      { c: "카보베르데", k: "프라이아", r: "africa", t: 3 },
+      { c: "코모로", k: "모로니", r: "africa", t: 3 },
+      { c: "모리셔스", k: "포트루이스", r: "africa", t: 3 },
+      { c: "상투메 프린시페", k: "상투메", r: "africa", t: 3 },
+      { c: "세이셸", k: "빅토리아", r: "africa", t: 3 },
+
+      // ---------------- OCEANIA (14: 14 UN) ----------------
+      { c: "호주", k: "캔버라", r: "oceania", t: 1 },
+      { c: "뉴질랜드", k: "웰링턴", r: "oceania", t: 1 },
+      { c: "파푸아뉴기니", k: "포트모르즈비", r: "oceania", t: 3 },
+      { c: "피지", k: "수바", r: "oceania", t: 2 },
+      { c: "솔로몬 제도", k: "호니아라", r: "oceania", t: 3 },
+      { c: "바누아투", k: "포트빌라", r: "oceania", t: 3 },
+      { c: "사모아", k: "아피아", r: "oceania", t: 3 },
+      { c: "통가", k: "누쿠알로파", r: "oceania", t: 3 },
+      { c: "팔라우", k: "응게룰무드", r: "oceania", t: 3 },
+      { c: "마셜 제도", k: "마주로", r: "oceania", t: 3 },
+      { c: "미크로네시아 연방", k: "팔리키르", r: "oceania", t: 3 },
+      { c: "키리바시", k: "타라와", r: "oceania", t: 3 },
+      { c: "투발루", k: "푸나푸티", r: "oceania", t: 3 },
+      { c: "나우루", k: "야렌", r: "oceania", t: 3 }
     ];
 
-    const MODES = {
-      easy: { label: "쉬움", timePerQ: 10, totalQ: 10, lives: 3, tiers: [1] },
-      normal: { label: "보통", timePerQ: 7, totalQ: 12, lives: 3, tiers: [1, 2] },
-      speed: { label: "스피드", timePerQ: 5, totalQ: 15, lives: 3, tiers: [1, 2, 3] }
+    const REGION_LABELS = {
+      all: "전 세계",
+      asia: "아시아",
+      europe: "유럽",
+      americas: "아메리카",
+      africa: "아프리카",
+      oceania: "오세아니아"
     };
-    const BEST_KEY = "pingpingbear_3d_capital_best_v1";
+
+    const LANDMARK_NAMES = {
+      seoul: "남산서울타워",
+      tokyo: "도쿄타워",
+      paris: "에펠탑",
+      london: "빅벤",
+      rome: "콜로세움",
+      washington: "워싱턴 기념탑",
+      beijing: "천단공원",
+      cairo: "피라미드",
+      berlin: "브란덴부르크 문",
+      bangkok: "황금 불탑"
+    };
+
+    const MODE_LABELS = {
+      speed: "스피드 퀴즈",
+      survival: "서바이벌",
+      timeattack: "타임어택",
+      practice: "연습 모드"
+    };
 
     /* =====================================================================
-       2. SOUND EFFECTS (Web Audio API)
+       2. TEENIEPING / WISHCAT-STYLE BGM & SFX ENGINE (Web Audio API)
        ===================================================================== */
     let soundEnabled = true;
+    let bgmEnabled = true;
     let audioCtx = null;
+    let bgmGainNode = null;
+    let bgmNoiseBuffer = null;
+    let bgmTimerId = null;
+    let bgmRunning = false;
+    let bgmStep = 0;
 
-    function ensureAudio() {
-      if (!soundEnabled) return null;
+    const BGM_BPM = 136;
+    const BGM_STEP_SEC = 60 / BGM_BPM / 2;
+    const BGM_NORMAL_VOL = 0.24;
+    const BGM_DUCK_VOL = 0.08;
+
+    function m2f(midi) {
+      return 440 * Math.pow(2, (midi - 69) / 12);
+    }
+
+    // 8-bar loop: C - G - Am - F - C - G - F - G
+    const BGM_CHORDS = [
+      { root: 48, notes: [60, 64, 67, 72] },
+      { root: 43, notes: [59, 62, 67, 71] },
+      { root: 45, notes: [60, 64, 69, 72] },
+      { root: 41, notes: [60, 65, 69, 72] },
+      { root: 48, notes: [60, 64, 67, 72] },
+      { root: 43, notes: [59, 62, 67, 71] },
+      { root: 41, notes: [60, 65, 69, 72] },
+      { root: 43, notes: [59, 62, 67, 74] }
+    ];
+
+    const BGM_MELODY = [
+      72, 0, 76, 79, 84, 0, 79, 76,
+      79, 0, 74, 0, 79, 81, 79, 74,
+      76, 0, 72, 76, 81, 0, 79, 76,
+      77, 0, 72, 0, 77, 79, 76, 74,
+      72, 74, 76, 79, 84, 0, 83, 79,
+      81, 0, 79, 74, 71, 0, 74, 79,
+      77, 0, 81, 84, 81, 77, 76, 72,
+      74, 0, 79, 0, 79, 81, 83, 0
+    ];
+
+    function ensureAudio(allowWhenSfxMuted) {
+      if (!soundEnabled && !allowWhenSfxMuted) return null;
       try {
         if (!audioCtx) {
           const Ctx = window.AudioContext || window.webkitAudioContext;
-          if (Ctx) audioCtx = new Ctx();
+          if (!Ctx) return null;
+          audioCtx = new Ctx();
         }
-        if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+        if (audioCtx.state === "suspended") {
+          audioCtx.resume().catch(function() {});
+        }
+        if (!bgmGainNode) {
+          bgmGainNode = audioCtx.createGain();
+          bgmGainNode.gain.setValueAtTime(BGM_NORMAL_VOL, audioCtx.currentTime);
+          bgmGainNode.connect(audioCtx.destination);
+        }
+        if (!bgmNoiseBuffer) {
+          const len = Math.floor(audioCtx.sampleRate * 0.06);
+          bgmNoiseBuffer = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+          const data = bgmNoiseBuffer.getChannelData(0);
+          for (let i = 0; i < len; i++) {
+            data[i] = Math.random() * 2 - 1;
+          }
+        }
         return audioCtx;
       } catch (e) {
         return null;
       }
     }
 
-    function playTone(freq, offset, dur, type = "triangle", vol = 0.12) {
-      const ctx = ensureAudio();
+    function duckBGM(durationMs) {
+      if (!audioCtx || !bgmGainNode || !bgmEnabled) return;
+      try {
+        const now = audioCtx.currentTime;
+        bgmGainNode.gain.cancelScheduledValues(now);
+        bgmGainNode.gain.setTargetAtTime(BGM_DUCK_VOL, now, 0.04);
+        bgmGainNode.gain.setTargetAtTime(BGM_NORMAL_VOL, now + durationMs / 1000, 0.22);
+      } catch (e) {}
+    }
+
+    function playBellNote(ctx, midi, t, dur) {
+      const freq = m2f(midi);
+      const osc1 = ctx.createOscillator();
+      const osc2 = ctx.createOscillator();
+      const g = ctx.createGain();
+      const g2 = ctx.createGain();
+
+      osc1.type = "sine";
+      osc1.frequency.setValueAtTime(freq, t);
+      osc2.type = "triangle";
+      osc2.frequency.setValueAtTime(freq * 2, t);
+
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.22, t + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      g2.gain.setValueAtTime(0.07, t);
+
+      osc1.connect(g);
+      osc2.connect(g2);
+      g2.connect(g);
+      g.connect(bgmGainNode);
+
+      osc1.start(t);
+      osc2.start(t);
+      osc1.stop(t + dur + 0.02);
+      osc2.stop(t + dur + 0.02);
+    }
+
+    function playBassNote(ctx, midi, t) {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(m2f(midi), t);
+
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.25, t + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.19);
+
+      osc.connect(g);
+      g.connect(bgmGainNode);
+      osc.start(t);
+      osc.stop(t + 0.21);
+    }
+
+    function playHarpNote(ctx, midi, t) {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(m2f(midi), t);
+
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.08, t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+
+      osc.connect(g);
+      g.connect(bgmGainNode);
+      osc.start(t);
+      osc.stop(t + 0.24);
+    }
+
+    function playShaker(ctx, t, accent) {
+      if (!bgmNoiseBuffer) return;
+      const src = ctx.createBufferSource();
+      src.buffer = bgmNoiseBuffer;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = "highpass";
+      filter.frequency.setValueAtTime(accent ? 6800 : 8400, t);
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(accent ? 0.048 : 0.028, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.042);
+
+      src.connect(filter);
+      filter.connect(g);
+      g.connect(bgmGainNode);
+      src.start(t);
+      src.stop(t + 0.048);
+    }
+
+    function scheduleBGMStep() {
+      if (!bgmEnabled || !audioCtx || !bgmGainNode) return;
+      try {
+        const now = audioCtx.currentTime + 0.02;
+        const barIdx = Math.floor(bgmStep / 8) % BGM_CHORDS.length;
+        const beatInBar = bgmStep % 8;
+        const chord = BGM_CHORDS[barIdx];
+
+        const melodyMidi = BGM_MELODY[bgmStep % BGM_MELODY.length];
+        if (melodyMidi > 0) {
+          playBellNote(audioCtx, melodyMidi, now, beatInBar % 2 === 0 ? 0.32 : 0.22);
+        }
+
+        if (beatInBar === 0 || beatInBar === 4) {
+          playBassNote(audioCtx, chord.root, now);
+        } else if (beatInBar === 2 || beatInBar === 6) {
+          playBassNote(audioCtx, chord.root + 7, now);
+        }
+
+        playHarpNote(audioCtx, chord.notes[beatInBar % chord.notes.length], now);
+
+        if (beatInBar % 2 === 1) {
+          playShaker(audioCtx, now, true);
+        } else if (beatInBar === 0 || beatInBar === 4) {
+          playShaker(audioCtx, now, false);
+        }
+
+        bgmStep = (bgmStep + 1) % BGM_MELODY.length;
+      } catch (e) {}
+    }
+
+    function startBGM() {
+      if (!bgmEnabled) return;
+      const ctx = ensureAudio(true);
+      if (!ctx) return;
+      if (bgmRunning) return;
+      bgmRunning = true;
+      scheduleBGMStep();
+      bgmTimerId = setInterval(scheduleBGMStep, Math.round(BGM_STEP_SEC * 1000));
+    }
+
+    function stopBGM() {
+      bgmRunning = false;
+      if (bgmTimerId) {
+        clearInterval(bgmTimerId);
+        bgmTimerId = null;
+      }
+    }
+
+    function playTone(freq, delay, duration, type, vol) {
+      const ctx = ensureAudio(false);
       if (!ctx) return;
       try {
+        const t = ctx.currentTime + (delay || 0);
         const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = type;
-        osc.frequency.setValueAtTime(freq, ctx.currentTime + offset);
-        gain.gain.setValueAtTime(0.001, ctx.currentTime + offset);
-        gain.gain.exponentialRampToValueAtTime(vol, ctx.currentTime + offset + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + offset + dur);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(ctx.currentTime + offset);
-        osc.stop(ctx.currentTime + offset + dur + 0.02);
+        const g = ctx.createGain();
+        osc.type = type || "sine";
+        osc.frequency.setValueAtTime(freq, t);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(vol || 0.12, t + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + (duration || 0.18));
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + (duration || 0.18) + 0.02);
       } catch (e) {}
     }
 
     function playCorrectSound(combo) {
-      const boost = Math.min(combo, 6) * 26;
-      playTone(660 + boost, 0, 0.14, "triangle", 0.13);
+      duckBGM(850);
+      const boost = Math.min(combo, 6) * 24;
+      playTone(660 + boost, 0, 0.14, "triangle", 0.14);
       playTone(880 + boost, 0.08, 0.16, "triangle", 0.14);
-      playTone(1174 + boost, 0.16, 0.28, "sine", 0.12);
+      playTone(1174 + boost, 0.16, 0.28, "sine", 0.13);
     }
 
     function playWrongSound() {
-      playTone(290, 0, 0.14, "sine", 0.13);
-      playTone(205, 0.11, 0.24, "triangle", 0.12);
+      duckBGM(550);
+      playTone(290, 0, 0.14, "sine", 0.12);
+      playTone(200, 0.11, 0.22, "triangle", 0.11);
     }
 
     function playClickSound() {
-      playTone(540, 0, 0.06, "sine", 0.08);
+      playTone(580, 0, 0.06, "sine", 0.08);
     }
 
     function playFanfare() {
-      [523, 659, 784, 1046].forEach((n, i) => playTone(n, i * 0.09, 0.26, "triangle", 0.13));
+      duckBGM(1800);
+      const notes = [523, 659, 784, 1046];
+      for (let i = 0; i < notes.length; i++) {
+        playTone(notes[i], i * 0.09, 0.26, "triangle", 0.13);
+      }
     }
 
     /* =====================================================================
-       3. THREE.JS LOW-POLY 3D WORLD
+       3. THREE.JS LOW-POLY 3D WORLD, PINGPINGBEAR & 10 LANDMARKS + 3 PROPS
        ===================================================================== */
-    let scene, camera, renderer, clock;
-    let islandGroup, bearGroup, bearHead, bearArmL, bearArmR, bearWings, bearState = "idle", bearStateTimer = 0;
-    let landmarkRoot = null, landmarkPopProgress = 0, landmarkTargetScale = 0;
-    let clouds = [], stars = [], particles3D = [];
-    let cameraOrbitAngle = 0, cameraShowcase = false;
-    let webglOk = false;
+    let scene = null;
+    let camera = null;
+    let renderer = null;
+    let webglReady = false;
 
-    const camTargetBase = new THREE.Vector3(0, 1.35, 0);
-    const camPosDesired = new THREE.Vector3(0, 4.4, 8.6);
-    const camLookCurrent = new THREE.Vector3(0, 1.3, 0);
+    let bearGroup = null;
+    let bearLeftWing = null;
+    let bearRightWing = null;
+    let landmarkRoot = null;
+    let currentLandmark = null;
+    let landmarkTargetScale = 0;
+    let landmarkScale = 0;
+    let clouds = [];
+    let stars = [];
+    let confettiParticles = [];
 
-    function mat(color, flat = true, roughness = 0.72, metalness = 0.05) {
-      return new THREE.MeshStandardMaterial({
-        color,
-        flatShading: flat,
-        roughness,
-        metalness
-      });
-    }
+    let bearMood = "idle"; // idle | happy | sad
+    let bearMoodTimer = 0;
+    let cameraShowcase = false;
+    let cameraAngle = 0;
+    let clockTime = 0;
 
-    function addShadow(mesh) {
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      return mesh;
+    function stdMat(color, opts) {
+      const cfg = Object.assign({ color: color, flatShading: true, roughness: 0.55, metalness: 0.05 }, opts || {});
+      return new THREE.MeshStandardMaterial(cfg);
     }
 
     function init3D() {
+      const container = document.getElementById("canvas-container");
       try {
-        const container = document.getElementById("canvas-container");
+        if (typeof THREE === "undefined") {
+          throw new Error("Three.js failed to load");
+        }
         scene = new THREE.Scene();
-        scene.fog = new THREE.FogExp2(0xffeef6, 0.022);
+        scene.background = new THREE.Color(0xffe6f4);
+        scene.fog = new THREE.FogExp2(0xffeaf6, 0.024);
 
-        camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 100);
-        camera.position.set(0, 4.4, 8.6);
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        camera = new THREE.PerspectiveCamera(45, w / h, 0.1, 120);
+        camera.position.set(0, 4.4, 10.5);
+        camera.lookAt(0, 1.3, 0);
 
-        renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: "high-performance" });
+        renderer.setSize(w, h);
         renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
         renderer.shadowMap.enabled = true;
         renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-        renderer.outputEncoding = THREE.sRGBEncoding;
         container.appendChild(renderer.domElement);
 
-        clock = new THREE.Clock();
-
-        // Lights: Hemisphere + Shadow Directional + Cute Pink PointLight
-        const hemi = new THREE.HemisphereLight(0xfff5fa, 0xb8f0d8, 0.95);
+        // Lighting
+        const hemi = new THREE.HemisphereLight(0xffffff, 0xffd1e8, 0.92);
         scene.add(hemi);
 
-        const dir = new THREE.DirectionalLight(0xfff8ee, 1.05);
-        dir.position.set(7, 12, 8);
+        const dir = new THREE.DirectionalLight(0xfff7e6, 0.95);
+        dir.position.set(6, 12, 8);
         dir.castShadow = true;
         dir.shadow.mapSize.width = 1024;
         dir.shadow.mapSize.height = 1024;
@@ -546,924 +1038,1019 @@
         dir.shadow.camera.right = d;
         dir.shadow.camera.top = d;
         dir.shadow.camera.bottom = -d;
-        dir.shadow.bias = -0.0005;
         scene.add(dir);
 
-        const pinkPoint = new THREE.PointLight(0xff8ec0, 0.6, 18);
-        pinkPoint.position.set(-4, 5, 4);
-        scene.add(pinkPoint);
+        const pinkPt = new THREE.PointLight(0xff7eb6, 0.75, 22);
+        pinkPt.position.set(-5, 4, 4);
+        scene.add(pinkPt);
+
+        const bluePt = new THREE.PointLight(0x6ecbff, 0.65, 22);
+        bluePt.position.set(5, 3.5, 3);
+        scene.add(bluePt);
 
         buildIsland();
-        buildBear();
+        buildPingPingBear();
         buildCloudsAndStars();
 
-        webglOk = true;
-        window.addEventListener("resize", onResize3D);
-      } catch (err) {
-        console.warn("3D init fallback:", err);
-        webglOk = false;
+        landmarkRoot = new THREE.Group();
+        landmarkRoot.position.set(1.7, 0.0, -0.35);
+        scene.add(landmarkRoot);
+
+        webglReady = true;
+        window.addEventListener("resize", onWindowResize);
+      } catch (e) {
+        webglReady = false;
+        container.classList.add("webgl-fallback-bg");
       }
     }
 
-    function onResize3D() {
-      if (!webglOk) return;
-      camera.aspect = window.innerWidth / window.innerHeight;
+    function onWindowResize() {
+      if (!webglReady || !camera || !renderer) return;
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      camera.aspect = w / h;
       camera.updateProjectionMatrix();
-      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setSize(w, h);
     }
 
     function buildIsland() {
-      islandGroup = new THREE.Group();
+      const island = new THREE.Group();
 
       // Grass top disc
-      const grass = addShadow(new THREE.Mesh(
-        new THREE.CylinderGeometry(4.2, 4.0, 0.55, 14),
-        mat(0x98e6be)
-      ));
-      grass.position.y = -0.28;
-      islandGroup.add(grass);
+      const grass = new THREE.Mesh(
+        new THREE.CylinderGeometry(5.2, 4.8, 0.75, 18),
+        stdMat(0x7be8a8)
+      );
+      grass.position.y = -0.38;
+      grass.receiveShadow = true;
+      island.add(grass);
 
       // Soil underside cone
-      const dirt = addShadow(new THREE.Mesh(
-        new THREE.ConeGeometry(3.95, 2.8, 12),
-        mat(0xe6b89c)
-      ));
-      dirt.rotation.x = Math.PI;
-      dirt.position.y = -1.95;
-      islandGroup.add(dirt);
+      const soil = new THREE.Mesh(
+        new THREE.ConeGeometry(4.75, 2.8, 12),
+        stdMat(0xffbe88)
+      );
+      soil.rotation.x = Math.PI;
+      soil.position.y = -2.15;
+      island.add(soil);
 
-      // Center pedestal for landmarks
-      const pedestal = addShadow(new THREE.Mesh(
-        new THREE.CylinderGeometry(1.55, 1.75, 0.34, 12),
-        mat(0xfff5f8)
-      ));
-      pedestal.position.set(0.65, 0.17, -0.45);
-      islandGroup.add(pedestal);
-
-      const pedestalRing = addShadow(new THREE.Mesh(
-        new THREE.CylinderGeometry(1.38, 1.42, 0.12, 12),
-        mat(0xffc2da)
-      ));
-      pedestalRing.position.set(0.65, 0.38, -0.45);
-      islandGroup.add(pedestalRing);
-
-      // Cute pastel trees
-      const treePositions = [
-        [-2.8, 0, -1.6, 0xffa6cb],
-        [-2.2, 0, 1.8, 0xffe082],
-        [2.9, 0, -1.7, 0xffb3d4],
-        [2.7, 0, 1.6, 0x7ee2b8]
-      ];
-      treePositions.forEach(([x, y, z, leafColor]) => {
-        const tree = new THREE.Group();
-        const trunk = addShadow(new THREE.Mesh(
-          new THREE.CylinderGeometry(0.14, 0.2, 0.8, 6),
-          mat(0xc9967a)
-        ));
-        trunk.position.y = 0.4;
-        tree.add(trunk);
-
-        const crown = addShadow(new THREE.Mesh(
-          new THREE.DodecahedronGeometry(0.65, 0),
-          mat(leafColor)
-        ));
-        crown.position.y = 1.1;
-        tree.add(crown);
-
-        tree.position.set(x, y, z);
-        islandGroup.add(tree);
-      });
-
-      // Tiny pastel flowers
-      const flowerColors = [0xff6aa8, 0xffe066, 0xffffff, 0xc4b5fd];
-      for (let i = 0; i < 12; i++) {
-        const a = (i / 12) * Math.PI * 2;
-        const r = 2.6 + Math.random() * 1.1;
-        const fl = new THREE.Mesh(
-          new THREE.OctahedronGeometry(0.13, 0),
-          mat(flowerColors[i % flowerColors.length])
+      // Decorative pastel stone path
+      const pathColors = [0xffa3d0, 0xffe484, 0x8be0ff, 0xd4a5ff];
+      for (let i = 0; i < 6; i++) {
+        const stone = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.42, 0.45, 0.08, 8),
+          stdMat(pathColors[i % pathColors.length])
         );
-        fl.position.set(Math.cos(a) * r, 0.1, Math.sin(a) * r);
-        islandGroup.add(fl);
+        stone.position.set(-1.3 + i * 0.6, 0.02, 1.3 + Math.sin(i) * 0.35);
+        stone.receiveShadow = true;
+        island.add(stone);
       }
 
-      scene.add(islandGroup);
+      // Low-poly candy trees
+      const treeSpots = [
+        { x: -3.5, z: -1.6, c: 0xff8ec7, s: 1.05 },
+        { x: -2.4, z: -2.7, c: 0x6ce5c4, s: 0.9 },
+        { x: 3.4, z: -2.1, c: 0xffe066, s: 1.0 },
+        { x: 3.9, z: 0.4, c: 0x8cd3ff, s: 0.8 }
+      ];
+      treeSpots.forEach(function(t) {
+        const tg = new THREE.Group();
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 0.9, 6), stdMat(0xd6966b));
+        trunk.position.y = 0.45;
+        trunk.castShadow = true;
+        tg.add(trunk);
+
+        const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(0.7, 0), stdMat(t.c));
+        crown.position.y = 1.25;
+        crown.castShadow = true;
+        tg.add(crown);
+
+        tg.position.set(t.x, 0, t.z);
+        tg.scale.setScalar(t.s);
+        island.add(tg);
+      });
+
+      // Little flowers
+      const flowerColors = [0xff6fb5, 0xffdd57, 0x70d6ff, 0xc792ff];
+      for (let i = 0; i < 14; i++) {
+        const angle = (i / 14) * Math.PI * 2;
+        const rad = 2.6 + (i % 3) * 0.65;
+        const fx = Math.cos(angle) * rad;
+        const fz = Math.sin(angle) * rad;
+        const f = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.16, 0),
+          stdMat(flowerColors[i % flowerColors.length])
+        );
+        f.position.set(fx, 0.14, fz);
+        island.add(f);
+      }
+
+      scene.add(island);
     }
 
-    function buildBear() {
+    function buildPingPingBear() {
       bearGroup = new THREE.Group();
+      bearGroup.position.set(-1.35, 0, 0.2);
+
+      const pinkMain = stdMat(0xff94c8);
+      const pinkLight = stdMat(0xffd0e8);
+      const pinkDark = stdMat(0xff4f9a);
+      const eyeMat = new THREE.MeshBasicMaterial({ color: 0x3b1f40 });
+      const whiteMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
 
       // Body
-      const body = addShadow(new THREE.Mesh(
-        new THREE.SphereGeometry(0.55, 10, 8),
-        mat(0xff9cc7)
-      ));
-      body.scale.set(1, 0.95, 0.9);
-      body.position.y = 0.65;
+      const body = new THREE.Mesh(new THREE.SphereGeometry(0.72, 16, 14), pinkMain);
+      body.scale.set(1, 0.92, 0.9);
+      body.position.y = 0.72;
+      body.castShadow = true;
       bearGroup.add(body);
 
       // Belly patch
-      const belly = addShadow(new THREE.Mesh(
-        new THREE.SphereGeometry(0.36, 8, 8),
-        mat(0xfff0f6)
-      ));
-      belly.scale.set(1, 0.95, 0.5);
-      belly.position.set(0, 0.63, 0.35);
+      const belly = new THREE.Mesh(new THREE.SphereGeometry(0.45, 12, 10), pinkLight);
+      belly.position.set(0, 0.68, 0.42);
+      belly.scale.set(0.95, 0.9, 0.5);
       bearGroup.add(belly);
 
-      // Feet
-      [-0.25, 0.25].forEach((x) => {
-        const foot = addShadow(new THREE.Mesh(
-          new THREE.SphereGeometry(0.2, 8, 6),
-          mat(0xff7cb4)
-        ));
-        foot.scale.set(1, 0.65, 1.25);
-        foot.position.set(x, 0.14, 0.12);
-        bearGroup.add(foot);
+      // Head
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.84, 18, 16), pinkMain);
+      head.scale.set(1.06, 0.94, 0.95);
+      head.position.y = 1.75;
+      head.castShadow = true;
+      bearGroup.add(head);
+
+      // Ears
+      [-0.64, 0.64].forEach(function(ex) {
+        const ear = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 10), pinkMain);
+        ear.position.set(ex, 2.38, -0.05);
+        ear.castShadow = true;
+        bearGroup.add(ear);
+
+        const inner = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), pinkLight);
+        inner.position.set(ex, 2.38, 0.14);
+        bearGroup.add(inner);
       });
 
-      // Arms
-      bearArmL = addShadow(new THREE.Mesh(new THREE.SphereGeometry(0.17, 8, 6), mat(0xff8ec0)));
-      bearArmL.scale.set(0.85, 1.3, 0.85);
-      bearArmL.position.set(-0.56, 0.72, 0.05);
-      bearArmL.rotation.z = 0.45;
-      bearGroup.add(bearArmL);
-
-      bearArmR = bearArmL.clone();
-      bearArmR.position.x = 0.56;
-      bearArmR.rotation.z = -0.45;
-      bearGroup.add(bearArmR);
-
-      // Cute tiny fairy wings on back
-      bearWings = new THREE.Group();
-      const wingMat = mat(0xffffff, true, 0.4);
-      [-1, 1].forEach((side) => {
-        const wing = new THREE.Mesh(new THREE.OctahedronGeometry(0.26, 0), wingMat);
-        wing.scale.set(1.2, 0.85, 0.25);
-        wing.position.set(side * 0.34, 0.86, -0.48);
-        wing.rotation.z = side * -0.4;
-        bearWings.add(wing);
+      // Cute Ribbon on top
+      const ribbonGroup = new THREE.Group();
+      ribbonGroup.position.set(0.28, 2.5, 0.25);
+      ribbonGroup.rotation.z = -0.25;
+      const knot = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), stdMat(0xffe066));
+      ribbonGroup.add(knot);
+      [-0.2, 0.2].forEach(function(rx) {
+        const bow = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.34, 8), pinkDark);
+        bow.rotation.z = rx < 0 ? -Math.PI / 2 : Math.PI / 2;
+        bow.position.x = rx;
+        ribbonGroup.add(bow);
       });
-      bearGroup.add(bearWings);
+      bearGroup.add(ribbonGroup);
 
-      // Head group
-      bearHead = new THREE.Group();
-      bearHead.position.y = 1.48;
+      // Shiny eyes
+      [-0.31, 0.31].forEach(function(ex) {
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.115, 10, 10), eyeMat);
+        eye.position.set(ex, 1.82, 0.72);
+        bearGroup.add(eye);
 
-      const head = addShadow(new THREE.Mesh(
-        new THREE.SphereGeometry(0.66, 12, 10),
-        mat(0xffb5d5)
-      ));
-      head.scale.set(1.08, 0.94, 0.96);
-      bearHead.add(head);
+        const sparkle = new THREE.Mesh(new THREE.SphereGeometry(0.042, 8, 8), whiteMat);
+        sparkle.position.set(ex + 0.04, 1.87, 0.81);
+        bearGroup.add(sparkle);
 
-      // Round Bear Ears + inner pink
-      [-0.48, 0.48].forEach((x) => {
-        const ear = addShadow(new THREE.Mesh(new THREE.SphereGeometry(0.26, 8, 8), mat(0xffa3cb)));
-        ear.position.set(x, 0.5, 0);
-        bearHead.add(ear);
-
-        const inner = new THREE.Mesh(new THREE.SphereGeometry(0.15, 8, 6), mat(0xff6aa8));
-        inner.scale.set(1, 1, 0.4);
-        inner.position.set(x, 0.5, 0.19);
-        bearHead.add(inner);
+        const blush = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), stdMat(0xff6b9e));
+        blush.scale.set(1.2, 0.65, 0.4);
+        blush.position.set(ex * 1.45, 1.62, 0.68);
+        bearGroup.add(blush);
       });
 
-      // Top Ribbon Bow (Hachuping vibe)
-      const bow = new THREE.Group();
-      bow.position.set(0, 0.62, 0.12);
-      const bowL = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.28, 5), mat(0xff4794));
-      bowL.rotation.z = Math.PI / 2;
-      bowL.position.x = -0.15;
-      const bowR = bowL.clone();
-      bowR.rotation.z = -Math.PI / 2;
-      bowR.position.x = 0.15;
-      const bowC = new THREE.Mesh(new THREE.OctahedronGeometry(0.1, 0), mat(0xffd6e8));
-      bow.add(bowL, bowR, bowC);
-      bearHead.add(bow);
+      // Muzzle & nose
+      const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 10), pinkLight);
+      muzzle.scale.set(1.25, 0.82, 0.6);
+      muzzle.position.set(0, 1.58, 0.74);
+      bearGroup.add(muzzle);
 
-      // Muzzle
-      const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 6), mat(0xfff5f9));
-      muzzle.scale.set(1.2, 0.85, 0.55);
-      muzzle.position.set(0, -0.12, 0.55);
-      bearHead.add(muzzle);
+      const nose = new THREE.Mesh(new THREE.SphereGeometry(0.068, 8, 8), pinkDark);
+      nose.position.set(0, 1.64, 0.88);
+      bearGroup.add(nose);
 
-      // Heart-like pink nose
-      const nose = new THREE.Mesh(new THREE.OctahedronGeometry(0.08, 0), mat(0xff4794));
-      nose.position.set(0, -0.05, 0.68);
-      bearHead.add(nose);
-
-      // Sparkling big eyes
-      [-0.25, 0.25].forEach((x) => {
-        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 8), mat(0x3a1c2e, false, 0.2));
-        eye.position.set(x, 0.08, 0.56);
-        bearHead.add(eye);
-
-        const glint = new THREE.Mesh(new THREE.SphereGeometry(0.045, 6, 6), new THREE.MeshBasicMaterial({ color: 0xffffff }));
-        glint.position.set(x - 0.03, 0.12, 0.66);
-        bearHead.add(glint);
-
-        // Rosy Cheek
-        const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6), mat(0xff6aa8));
-        cheek.scale.set(1.2, 0.7, 0.35);
-        cheek.position.set(x * 1.68, -0.1, 0.52);
-        bearHead.add(cheek);
+      // Arms & legs
+      [-0.68, 0.68].forEach(function(ax) {
+        const arm = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 10), pinkMain);
+        arm.position.set(ax, 0.92, 0.12);
+        arm.scale.set(0.85, 1.35, 0.85);
+        arm.castShadow = true;
+        bearGroup.add(arm);
+      });
+      [-0.3, 0.3].forEach(function(lx) {
+        const leg = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 10), pinkMain);
+        leg.position.set(lx, 0.18, 0.1);
+        leg.scale.set(0.9, 0.8, 1.2);
+        leg.castShadow = true;
+        bearGroup.add(leg);
       });
 
-      bearGroup.add(bearHead);
-      bearGroup.position.set(-1.35, 0, 0.75);
-      bearGroup.rotation.y = 0.48;
+      // Little fairy wings
+      const wingMat = stdMat(0xffffff, { emissive: 0xffe4f5, emissiveIntensity: 0.45 });
+      bearLeftWing = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 8), wingMat);
+      bearLeftWing.scale.set(0.3, 1.25, 0.9);
+      bearLeftWing.position.set(-0.55, 1.05, -0.55);
+      bearLeftWing.rotation.z = 0.5;
+      bearGroup.add(bearLeftWing);
+
+      bearRightWing = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 8), wingMat);
+      bearRightWing.scale.set(0.3, 1.25, 0.9);
+      bearRightWing.position.set(0.55, 1.05, -0.55);
+      bearRightWing.rotation.z = -0.5;
+      bearGroup.add(bearRightWing);
+
       scene.add(bearGroup);
     }
 
     function buildCloudsAndStars() {
       const cloudPositions = [
-        [-6, 4.5, -5], [6.5, 5.2, -6], [-5.2, 2.8, 3], [5.8, 3.3, 1.5], [0, 6.2, -8]
+        { x: -6.5, y: 5.5, z: -6, s: 1.1 },
+        { x: 6.2, y: 6.0, z: -7, s: 1.3 },
+        { x: 0.5, y: 6.8, z: -9, s: 1.0 },
+        { x: -5.2, y: 3.4, z: -8, s: 0.8 }
       ];
-      cloudPositions.forEach(([x, y, z]) => {
-        const c = new THREE.Group();
-        [[-0.5, 0, 0, 0.55], [0, 0.25, 0, 0.75], [0.55, 0, 0, 0.5]].forEach(([px, py, pz, r]) => {
-          const puff = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 0), mat(0xffffff, true, 0.9));
-          puff.position.set(px, py, pz);
-          c.add(puff);
-        });
-        c.position.set(x, y, z);
-        c.userData = { baseY: y, phase: Math.random() * Math.PI * 2, speed: 0.5 + Math.random() * 0.4 };
-        clouds.push(c);
-        scene.add(c);
+      cloudPositions.forEach(function(cp, idx) {
+        const cg = new THREE.Group();
+        const m = stdMat(0xffffff, { emissive: 0xfff5fb, emissiveIntensity: 0.25 });
+        const p1 = new THREE.Mesh(new THREE.SphereGeometry(0.7, 10, 8), m);
+        const p2 = new THREE.Mesh(new THREE.SphereGeometry(0.52, 10, 8), m);
+        p2.position.set(-0.58, -0.1, 0);
+        const p3 = new THREE.Mesh(new THREE.SphereGeometry(0.55, 10, 8), m);
+        p3.position.set(0.58, -0.08, 0);
+        cg.add(p1, p2, p3);
+        cg.position.set(cp.x, cp.y, cp.z);
+        cg.scale.setScalar(cp.s);
+        cg.userData = { baseX: cp.x, speed: 0.2 + idx * 0.06, phase: idx * 1.4 };
+        scene.add(cg);
+        clouds.push(cg);
       });
 
-      // Tiny floating stars
-      const starColors = [0xffe066, 0xff94c2, 0x98e6be, 0xffffff];
-      for (let i = 0; i < 18; i++) {
-        const s = new THREE.Mesh(
-          new THREE.OctahedronGeometry(0.14 + Math.random() * 0.1, 0),
+      const starColors = [0xffe066, 0xff94c8, 0x7be0ff, 0xc7a3ff];
+      for (let i = 0; i < 16; i++) {
+        const star = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.16, 0),
           new THREE.MeshBasicMaterial({ color: starColors[i % starColors.length] })
         );
-        const angle = (i / 18) * Math.PI * 2;
-        const rad = 5 + Math.random() * 3.5;
-        s.position.set(Math.cos(angle) * rad, 1 + Math.random() * 4.5, Math.sin(angle) * rad - 1);
-        s.userData = { baseY: s.position.y, phase: Math.random() * Math.PI * 2 };
-        stars.push(s);
-        scene.add(s);
+        star.position.set(
+          (Math.random() - 0.5) * 14,
+          2.2 + Math.random() * 5.2,
+          -3.5 - Math.random() * 6
+        );
+        star.userData = { phase: Math.random() * Math.PI * 2, baseY: star.position.y };
+        scene.add(star);
+        stars.push(star);
       }
     }
 
-    /* =====================================================================
-       4. DEDICATED LOW-POLY 3D LANDMARKS (12+ models)
-       ===================================================================== */
-    function createLandmarkMesh(type) {
+    function createLandmarkModel(lmId) {
       const g = new THREE.Group();
-
-      if (type === "seoul") {
-        // Namsan Seoul Tower
-        const base = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.5, 0.25, 8), mat(0xe2e8f0)));
-        base.position.y = 0.12;
-        const shaft = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.18, 2.2, 8), mat(0xffffff)));
-        shaft.position.y = 1.2;
-        const deck = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.3, 0.42, 10), mat(0xff7aa8)));
-        deck.position.y = 2.15;
-        const tip = addShadow(new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.9, 6), mat(0x94a3b8)));
-        tip.position.y = 2.8;
-        g.add(base, shaft, deck, tip);
-      } else if (type === "tokyo") {
-        // Tokyo Tower
-        const leg = addShadow(new THREE.Mesh(new THREE.ConeGeometry(0.7, 2.9, 4), mat(0xff5a5f)));
-        leg.position.y = 1.45;
-        const band = addShadow(new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.36, 0.72), mat(0xffffff)));
-        band.position.y = 1.2;
-        const deck2 = addShadow(new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.25, 0.4), mat(0xffffff)));
-        deck2.position.y = 2.05;
-        g.add(leg, band, deck2);
-      } else if (type === "paris") {
-        // Eiffel Tower
-        const base = addShadow(new THREE.Mesh(new THREE.ConeGeometry(0.72, 1.5, 4), mat(0xd4a373)));
-        base.position.y = 0.75;
-        const mid = addShadow(new THREE.Mesh(new THREE.ConeGeometry(0.4, 1.6, 4), mat(0xe0b084)));
-        mid.position.y = 1.9;
-        const deck = addShadow(new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.14, 0.72), mat(0xbc8a5f)));
-        deck.position.y = 1.2;
-        const spire = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.06, 0.8, 5), mat(0xa97850)));
-        spire.position.y = 2.85;
-        g.add(base, mid, deck, spire);
-      } else if (type === "london") {
-        // Big Ben
-        const tower = addShadow(new THREE.Mesh(new THREE.BoxGeometry(0.68, 2.2, 0.68), mat(0xe6ccb2)));
-        tower.position.y = 1.1;
-        const clockFace = addShadow(new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.56, 0.76), mat(0xfffbeb)));
-        clockFace.position.y = 1.95;
-        const roof = addShadow(new THREE.Mesh(new THREE.ConeGeometry(0.55, 0.95, 4), mat(0x475569)));
-        roof.rotation.y = Math.PI / 4;
-        roof.position.y = 2.7;
-        g.add(tower, clockFace, roof);
-      } else if (type === "rome") {
-        // Colosseum
-        const outer = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.95, 0.95, 14, 1, false), mat(0xead2ac)));
-        outer.position.y = 0.48;
-        const inner = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.66, 0.66, 1.0, 12), mat(0xc7a882)));
-        inner.position.y = 0.5;
-        const ring = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.0, 0.16, 14), mat(0xdcb98a)));
-        ring.position.y = 0.88;
-        g.add(outer, inner, ring);
-      } else if (type === "washington") {
-        // Washington Monument
-        const obelisk = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.42, 2.6, 4), mat(0xf8fafc)));
-        obelisk.rotation.y = Math.PI / 4;
-        obelisk.position.y = 1.3;
-        const cap = addShadow(new THREE.Mesh(new THREE.ConeGeometry(0.31, 0.5, 4), mat(0xe2e8f0)));
-        cap.rotation.y = Math.PI / 4;
-        cap.position.y = 2.85;
-        g.add(obelisk, cap);
-      } else if (type === "cairo") {
-        // Great Pyramids
-        const p1 = addShadow(new THREE.Mesh(new THREE.ConeGeometry(0.95, 1.5, 4), mat(0xf4c95d)));
-        p1.position.set(-0.22, 0.75, 0);
-        const p2 = addShadow(new THREE.Mesh(new THREE.ConeGeometry(0.58, 0.95, 4), mat(0xebb642)));
-        p2.position.set(0.55, 0.48, 0.32);
-        g.add(p1, p2);
-      } else if (type === "sydney") {
-        // Opera House
-        const base = addShadow(new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.25, 1.15), mat(0xcbd5e1)));
-        base.position.y = 0.12;
+      if (lmId === "seoul") {
+        // N Seoul Tower
+        const base = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.1, 0.45, 8), stdMat(0x7be8a8));
+        base.position.y = 0.22;
         g.add(base);
-        [-0.5, 0, 0.5].forEach((x, idx) => {
-          const shell = addShadow(new THREE.Mesh(new THREE.ConeGeometry(0.45 + (idx === 1 ? 0.1 : 0), 1.05 + (idx === 1 ? 0.3 : 0), 4), mat(0xffffff)));
-          shell.scale.set(0.9, 1, 1.35);
-          shell.rotation.z = -0.32;
-          shell.position.set(x, 0.65, 0);
-          g.add(shell);
-        });
-      } else if (type === "rio") {
-        // Christ the Redeemer (Stylized low-poly statue on pedestal)
-        const ped = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.58, 0.9, 6), mat(0xd6d3d1)));
-        ped.position.y = 0.45;
-        const body = addShadow(new THREE.Mesh(new THREE.ConeGeometry(0.28, 1.5, 6), mat(0xf8fafc)));
-        body.position.y = 1.6;
-        const arms = addShadow(new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.18, 0.2), mat(0xf8fafc)));
-        arms.position.y = 1.98;
-        const head = addShadow(new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 6), mat(0xf8fafc)));
-        head.position.y = 2.4;
-        g.add(ped, body, arms, head);
-      } else if (type === "berlin") {
+        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.26, 2.4, 10), stdMat(0xffffff));
+        shaft.position.y = 1.6;
+        shaft.castShadow = true;
+        g.add(shaft);
+        const deck = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.35, 0.5, 10), stdMat(0xff77b7));
+        deck.position.y = 2.6;
+        deck.castShadow = true;
+        g.add(deck);
+        const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.08, 1.0, 6), stdMat(0xffe066));
+        spire.position.y = 3.3;
+        g.add(spire);
+      } else if (lmId === "tokyo") {
+        // Tokyo Tower
+        const base = new THREE.Mesh(new THREE.ConeGeometry(0.95, 3.3, 4), stdMat(0xff5e5e));
+        base.position.y = 1.65;
+        base.rotation.y = Math.PI / 4;
+        base.castShadow = true;
+        g.add(base);
+        const band = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.35, 0.9), stdMat(0xffffff));
+        band.position.y = 1.35;
+        g.add(band);
+        const band2 = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.26, 0.5), stdMat(0xffffff));
+        band2.position.y = 2.25;
+        g.add(band2);
+      } else if (lmId === "paris") {
+        // Eiffel Tower
+        const base = new THREE.Mesh(new THREE.ConeGeometry(0.9, 3.5, 4), stdMat(0xffc966));
+        base.position.y = 1.75;
+        base.rotation.y = Math.PI / 4;
+        base.castShadow = true;
+        g.add(base);
+        const ring1 = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.16, 0.95), stdMat(0xd4963b));
+        ring1.position.y = 1.1;
+        g.add(ring1);
+        const ring2 = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.15, 0.52), stdMat(0xd4963b));
+        ring2.position.y = 2.15;
+        g.add(ring2);
+      } else if (lmId === "london") {
+        // Big Ben
+        const tower = new THREE.Mesh(new THREE.BoxGeometry(0.75, 2.7, 0.75), stdMat(0xf4d799));
+        tower.position.y = 1.35;
+        tower.castShadow = true;
+        g.add(tower);
+        const clock = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.82, 12), stdMat(0xffffff));
+        clock.rotation.x = Math.PI / 2;
+        clock.position.y = 2.2;
+        g.add(clock);
+        const roof = new THREE.Mesh(new THREE.ConeGeometry(0.6, 1.0, 4), stdMat(0x5b6c7d));
+        roof.position.y = 3.2;
+        roof.rotation.y = Math.PI / 4;
+        g.add(roof);
+      } else if (lmId === "rome") {
+        // Colosseum
+        const wall = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.15, 1.25, 14, 1, true), stdMat(0xffe1b5, { side: THREE.DoubleSide }));
+        wall.position.y = 0.62;
+        wall.castShadow = true;
+        g.add(wall);
+        const rim = new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.14, 8, 18), stdMat(0xf5cb90));
+        rim.rotation.x = Math.PI / 2;
+        rim.position.y = 1.22;
+        g.add(rim);
+      } else if (lmId === "washington") {
+        // Washington Monument
+        const obelisk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.34, 3.0, 4), stdMat(0xf7f7fb));
+        obelisk.position.y = 1.5;
+        obelisk.rotation.y = Math.PI / 4;
+        obelisk.castShadow = true;
+        g.add(obelisk);
+        const cap = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.5, 4), stdMat(0xffffff));
+        cap.position.y = 3.25;
+        cap.rotation.y = Math.PI / 4;
+        g.add(cap);
+      } else if (lmId === "beijing") {
+        // Temple of Heaven
+        const base = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.2, 0.4, 12), stdMat(0xffffff));
+        base.position.y = 0.2;
+        g.add(base);
+        const body = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 0.9, 12), stdMat(0xff5b5b));
+        body.position.y = 0.85;
+        g.add(body);
+        const roof1 = new THREE.Mesh(new THREE.ConeGeometry(1.1, 0.7, 12), stdMat(0x4a89ff));
+        roof1.position.y = 1.45;
+        g.add(roof1);
+        const roof2 = new THREE.Mesh(new THREE.ConeGeometry(0.72, 0.75, 12), stdMat(0x4a89ff));
+        roof2.position.y = 2.05;
+        g.add(roof2);
+      } else if (lmId === "cairo") {
+        // Pyramids
+        const p1 = new THREE.Mesh(new THREE.ConeGeometry(1.1, 1.9, 4), stdMat(0xffd275));
+        p1.position.set(0, 0.95, 0);
+        p1.rotation.y = Math.PI / 4;
+        p1.castShadow = true;
+        g.add(p1);
+        const p2 = new THREE.Mesh(new THREE.ConeGeometry(0.65, 1.15, 4), stdMat(0xf5bc58));
+        p2.position.set(0.85, 0.58, 0.5);
+        p2.rotation.y = Math.PI / 4;
+        g.add(p2);
+      } else if (lmId === "berlin") {
         // Brandenburg Gate
-        const top = addShadow(new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.35, 0.55), mat(0xe6ccb2)));
-        top.position.y = 1.38;
-        [-0.7, -0.24, 0.24, 0.7].forEach((x) => {
-          const col = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 1.25, 6), mat(0xf3e5d0)));
-          col.position.set(x, 0.62, 0);
+        [-0.85, -0.28, 0.28, 0.85].forEach(function(px) {
+          const col = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.12, 1.5, 8), stdMat(0xffe7c2));
+          col.position.set(px, 0.75, 0);
+          col.castShadow = true;
           g.add(col);
         });
-        const crown = addShadow(new THREE.Mesh(new THREE.OctahedronGeometry(0.26, 0), mat(0xfbbf24)));
-        crown.position.y = 1.78;
-        g.add(top, crown);
-      } else if (type === "beijing") {
-        // Temple of Heaven
-        const base = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.05, 0.32, 12), mat(0xf8fafc)));
-        base.position.y = 0.16;
-        const wall = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 0.75, 10), mat(0xef4444)));
-        wall.position.y = 0.68;
-        const r1 = addShadow(new THREE.Mesh(new THREE.ConeGeometry(0.95, 0.55, 10), mat(0x2563eb)));
-        r1.position.y = 1.2;
-        const r2 = addShadow(new THREE.Mesh(new THREE.ConeGeometry(0.68, 0.55, 10), mat(0x1d4ed8)));
-        r2.position.y = 1.62;
-        const top = addShadow(new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), mat(0xfbbf24)));
-        top.position.y = 1.98;
-        g.add(base, wall, r1, r2, top);
-      } else if (type === "bangkok") {
-        // Golden Pagoda
-        const b1 = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.9, 0.45, 8), mat(0xf59e0b)));
-        b1.position.y = 0.22;
-        const b2 = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.68, 0.6, 8), mat(0xfbbf24)));
-        b2.position.y = 0.74;
-        const spire = addShadow(new THREE.Mesh(new THREE.ConeGeometry(0.45, 1.6, 8), mat(0xfde047)));
-        spire.position.y = 1.82;
-        g.add(b1, b2, spire);
+        const top = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.35, 0.65), stdMat(0xf5d4a0));
+        top.position.y = 1.65;
+        g.add(top);
+        const stat = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), stdMat(0xffd95a));
+        stat.position.y = 2.15;
+        g.add(stat);
+      } else if (lmId === "bangkok") {
+        // Golden Chedi / Pagoda
+        const b = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 1.0, 0.6, 10), stdMat(0xffd43b));
+        b.position.y = 0.3;
+        g.add(b);
+        const c = new THREE.Mesh(new THREE.ConeGeometry(0.75, 2.5, 10), stdMat(0xffc300));
+        c.position.y = 1.85;
+        c.castShadow = true;
+        g.add(c);
       } else {
-        // Golden Trophy Arch (Default for additional countries)
-        const base = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.78, 0.35, 8), mat(0xf59e0b)));
-        base.position.y = 0.18;
-        const cup = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.32, 0.85, 8), mat(0xfbbf24)));
-        cup.position.y = 0.9;
-        const star = addShadow(new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), mat(0xff6aa8)));
-        star.position.y = 1.75;
-        g.add(base, cup, star);
+        // 3 Random Colorful Props for countries without dedicated landmark
+        const pick = Math.floor(Math.random() * 3);
+        if (pick === 0) {
+          // Rainbow Arch & Star
+          const colors = [0xff6fb5, 0xffbe55, 0xffe65c, 0x5ce8c6, 0x67b8ff];
+          colors.forEach(function(col, i) {
+            const arc = new THREE.Mesh(new THREE.TorusGeometry(1.15 - i * 0.14, 0.08, 8, 20, Math.PI), stdMat(col));
+            arc.position.y = 0.25;
+            g.add(arc);
+          });
+          const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.35, 0), stdMat(0xffe066));
+          star.position.y = 2.0;
+          g.add(star);
+        } else if (pick === 1) {
+          // Golden Trophy & Ribbon
+          const base = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.35, 0.9), stdMat(0x8e5cff));
+          base.position.y = 0.18;
+          g.add(base);
+          const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 0.8, 8), stdMat(0xffd43b));
+          stem.position.y = 0.7;
+          g.add(stem);
+          const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.32, 0.9, 12), stdMat(0xffe066));
+          cup.position.y = 1.45;
+          cup.castShadow = true;
+          g.add(cup);
+        } else {
+          // Colorful Balloon Bouquet
+          const bColors = [0xff7eb6, 0x5cc8ff, 0xffe066, 0xb388ff, 0x5ce8c6];
+          for (let i = 0; i < 5; i++) {
+            const a = (i / 5) * Math.PI * 2;
+            const bx = Math.cos(a) * 0.42;
+            const bz = Math.sin(a) * 0.42;
+            const by = 1.65 + (i % 2) * 0.35;
+            const bal = new THREE.Mesh(new THREE.SphereGeometry(0.36, 12, 10), stdMat(bColors[i]));
+            bal.position.set(bx, by, bz);
+            bal.castShadow = true;
+            g.add(bal);
+            const str = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, by - 0.2, 4), stdMat(0xffffff));
+            str.position.set(bx * 0.5, by * 0.5, bz * 0.5);
+            g.add(str);
+          }
+        }
       }
-
       return g;
     }
 
-    function showLandmark3D(type) {
-      if (!webglOk) return;
-      if (landmarkRoot) {
-        islandGroup.remove(landmarkRoot);
-        landmarkRoot = null;
+    function showLandmark3D(lmId) {
+      if (!webglReady || !landmarkRoot) return;
+      if (currentLandmark) {
+        landmarkRoot.remove(currentLandmark);
+        currentLandmark = null;
       }
-      landmarkRoot = createLandmarkMesh(type);
-      landmarkRoot.position.set(0.65, 0.42, -0.45);
-      landmarkRoot.scale.set(0.01, 0.01, 0.01);
-      islandGroup.add(landmarkRoot);
-      landmarkPopProgress = 0;
-      landmarkTargetScale = 1;
-      spawn3DBurst(0.65, 1.8, -0.45, 18);
+      currentLandmark = createLandmarkModel(lmId);
+      landmarkRoot.add(currentLandmark);
+      landmarkScale = 0.01;
+      landmarkTargetScale = 1.0;
+      landmarkRoot.scale.setScalar(0.01);
     }
 
-    function clearLandmark3D() {
-      if (!webglOk || !landmarkRoot) return;
+    function hideLandmark3D() {
       landmarkTargetScale = 0;
     }
 
-    function spawn3DBurst(x, y, z, count = 16) {
-      if (!webglOk) return;
-      const colors = [0xff6aa8, 0xffe066, 0x34d399, 0xffffff, 0xc4b5fd];
-      for (let i = 0; i < count; i++) {
-        const mesh = new THREE.Mesh(
-          new THREE.OctahedronGeometry(0.14 + Math.random() * 0.08, 0),
+    function spawnConfetti3D() {
+      if (!webglReady || !scene) return;
+      const colors = [0xff6fb5, 0xffd43b, 0x5cc8ff, 0x5ce8c6, 0xb388ff, 0xffffff];
+      for (let i = 0; i < 28; i++) {
+        const p = new THREE.Mesh(
+          new THREE.BoxGeometry(0.14, 0.14, 0.05),
           new THREE.MeshBasicMaterial({ color: colors[i % colors.length] })
         );
-        mesh.position.set(x, y, z);
-        const angle = (Math.PI * 2 * i) / count + Math.random() * 0.4;
-        const spd = 1.8 + Math.random() * 2.5;
-        mesh.userData = {
-          vx: Math.cos(angle) * spd,
-          vy: 2.5 + Math.random() * 2.8,
-          vz: Math.sin(angle) * spd,
-          life: 0,
-          maxLife: 0.9 + Math.random() * 0.4
+        p.position.set(0.2 + (Math.random() - 0.5) * 1.2, 1.5, 0.2);
+        const angle = Math.random() * Math.PI * 2;
+        const speed = 2.0 + Math.random() * 3.2;
+        p.userData = {
+          vx: Math.cos(angle) * speed,
+          vy: 3.5 + Math.random() * 3.5,
+          vz: Math.sin(angle) * speed,
+          life: 1.4
         };
-        particles3D.push(mesh);
-        scene.add(mesh);
+        scene.add(p);
+        confettiParticles.push(p);
       }
     }
 
     function animate3D() {
       requestAnimationFrame(animate3D);
-      if (!webglOk) return;
+      if (!webglReady || !scene || !camera || !renderer) return;
 
-      const dt = Math.min(clock.getDelta(), 0.05);
-      const t = clock.elapsedTime;
+      const dt = 0.016;
+      clockTime += dt;
 
-      // Floating clouds & twinkling stars
-      clouds.forEach((c) => {
-        c.position.y = c.userData.baseY + Math.sin(t * c.userData.speed + c.userData.phase) * 0.28;
-      });
-      stars.forEach((s) => {
-        s.rotation.y += dt * 1.4;
-        s.position.y = s.userData.baseY + Math.sin(t * 2 + s.userData.phase) * 0.18;
-      });
-
-      // Bear animations
-      if (bearStateTimer > 0) {
-        bearStateTimer -= dt;
-        if (bearStateTimer <= 0) bearState = "idle";
-      }
-
-      if (bearState === "happy") {
-        bearGroup.position.y = Math.abs(Math.sin(t * 14)) * 0.95;
-        bearGroup.rotation.y += dt * 6.5;
-        bearArmL.rotation.z = 2.2;
-        bearArmR.rotation.z = -2.2;
-        bearHead.rotation.z = Math.sin(t * 16) * 0.12;
-      } else if (bearState === "sad") {
-        bearGroup.position.y = Math.max(0, bearGroup.position.y - dt * 2) * 0.9;
-        bearGroup.rotation.y = 0.48 + Math.sin(t * 22) * 0.25;
-        bearArmL.rotation.z = 0.2;
-        bearArmR.rotation.z = -0.2;
-        bearHead.rotation.x = 0.22;
-      } else {
-        bearGroup.position.y = Math.sin(t * 2.6) * 0.06;
-        bearGroup.rotation.y += (0.48 - bearGroup.rotation.y) * dt * 6;
-        bearArmL.rotation.z = 0.45 + Math.sin(t * 2.6) * 0.1;
-        bearArmR.rotation.z = -0.45 - Math.sin(t * 2.6) * 0.1;
-        bearHead.rotation.x *= 0.85;
-        bearHead.rotation.z = Math.sin(t * 2.2) * 0.05;
-      }
-      bearWings.rotation.z = Math.sin(t * 6) * 0.08;
-
-      // Landmark pop-up bounce animation
-      if (landmarkRoot) {
-        if (landmarkTargetScale === 1 && landmarkPopProgress < 1) {
-          landmarkPopProgress = Math.min(1, landmarkPopProgress + dt * 2.8);
-          // Overshoot elastic-ish curve
-          const p = landmarkPopProgress;
-          const s = p < 0.7 ? (p / 0.7) * 1.15 : 1.15 - ((p - 0.7) / 0.3) * 0.15;
-          landmarkRoot.scale.set(s, s, s);
-          landmarkRoot.rotation.y = (1 - p) * Math.PI * 1.2;
-        } else if (landmarkTargetScale === 0) {
-          const ns = Math.max(0.01, landmarkRoot.scale.x - dt * 4.5);
-          landmarkRoot.scale.set(ns, ns, ns);
-          if (ns <= 0.02) {
-            islandGroup.remove(landmarkRoot);
-            landmarkRoot = null;
-          }
+      // Bear idle / happy / sad animations
+      if (bearGroup) {
+        if (bearMoodTimer > 0) {
+          bearMoodTimer -= dt;
+          if (bearMoodTimer <= 0) bearMood = "idle";
+        }
+        if (bearMood === "happy") {
+          bearGroup.position.y = Math.abs(Math.sin(clockTime * 11)) * 0.95;
+          bearGroup.rotation.y += dt * 7.5;
+        } else if (bearMood === "sad") {
+          bearGroup.position.y = Math.max(0, bearGroup.position.y - dt * 2);
+          bearGroup.rotation.y = Math.sin(clockTime * 22) * 0.25;
         } else {
-          landmarkRoot.rotation.y += dt * 0.45;
+          bearGroup.position.y = Math.sin(clockTime * 3.2) * 0.08;
+          bearGroup.rotation.y = Math.sin(clockTime * 1.4) * 0.18;
+        }
+        if (bearLeftWing && bearRightWing) {
+          const flap = Math.sin(clockTime * 9) * 0.22;
+          bearLeftWing.rotation.z = 0.45 + flap;
+          bearRightWing.rotation.z = -0.45 - flap;
         }
       }
 
-      // 3D Particle burst update
-      for (let i = particles3D.length - 1; i >= 0; i--) {
-        const p = particles3D[i];
-        p.userData.life += dt;
+      // Landmark pop animation
+      if (landmarkRoot && currentLandmark) {
+        landmarkScale += (landmarkTargetScale - landmarkScale) * 0.16;
+        landmarkRoot.scale.setScalar(Math.max(0.001, landmarkScale));
+        landmarkRoot.rotation.y += dt * 0.85;
+      }
+
+      // Clouds & stars
+      for (let i = 0; i < clouds.length; i++) {
+        const c = clouds[i];
+        c.position.x = c.userData.baseX + Math.sin(clockTime * c.userData.speed + c.userData.phase) * 0.8;
+      }
+      for (let i = 0; i < stars.length; i++) {
+        const s = stars[i];
+        s.rotation.y += dt * 1.5;
+        s.position.y = s.userData.baseY + Math.sin(clockTime * 2.2 + s.userData.phase) * 0.2;
+      }
+
+      // Confetti physics
+      for (let i = confettiParticles.length - 1; i >= 0; i--) {
+        const p = confettiParticles[i];
+        p.userData.vy -= 9.8 * dt;
         p.position.x += p.userData.vx * dt;
         p.position.y += p.userData.vy * dt;
         p.position.z += p.userData.vz * dt;
-        p.userData.vy -= 7.2 * dt;
         p.rotation.x += dt * 5;
-        p.rotation.y += dt * 5;
-        const remain = 1 - p.userData.life / p.userData.maxLife;
-        const sc = Math.max(0.01, remain);
-        p.scale.set(sc, sc, sc);
-        if (remain <= 0) {
+        p.rotation.z += dt * 4;
+        p.userData.life -= dt;
+        if (p.userData.life <= 0) {
           scene.remove(p);
-          particles3D.splice(i, 1);
+          confettiParticles.splice(i, 1);
         }
       }
 
-      // Smooth 3rd-person camera (zooms in & gently orbits on showcase)
-      if (cameraShowcase) {
-        cameraOrbitAngle += dt * 0.65;
-        camPosDesired.set(
-          Math.sin(cameraOrbitAngle) * 6.2,
-          3.2,
-          Math.cos(cameraOrbitAngle) * 6.2
-        );
-        camTargetBase.set(0.25, 1.35, -0.2);
-      } else {
-        cameraOrbitAngle = Math.sin(t * 0.35) * 0.16;
-        camPosDesired.set(
-          Math.sin(cameraOrbitAngle) * 8.6,
-          4.4,
-          Math.cos(cameraOrbitAngle) * 8.6
-        );
-        camTargetBase.set(0, 1.25, 0);
-      }
-      camera.position.lerp(camPosDesired, dt * 3.5);
-      camLookCurrent.lerp(camTargetBase, dt * 4.0);
-      camera.lookAt(camLookCurrent);
+      // Smooth 3rd-person camera
+      cameraAngle += dt * (cameraShowcase ? 0.55 : 0.12);
+      const targetX = cameraShowcase ? Math.sin(cameraAngle) * 4.5 + 0.8 : Math.sin(cameraAngle * 0.5) * 0.7;
+      const targetY = cameraShowcase ? 3.8 : 4.2;
+      const targetZ = cameraShowcase ? 8.2 : 10.6;
+      camera.position.x += (targetX - camera.position.x) * 0.05;
+      camera.position.y += (targetY - camera.position.y) * 0.05;
+      camera.position.z += (targetZ - camera.position.z) * 0.05;
+      camera.lookAt(cameraShowcase ? 0.9 : 0, 1.35, 0);
 
       renderer.render(scene, camera);
     }
 
     /* =====================================================================
-       5. GAME LOGIC & UI
+       4. GAME STATE & QUIZ LOGIC
        ===================================================================== */
-    const screens = {
-      start: document.getElementById("start-screen"),
-      quiz: document.getElementById("quiz-screen"),
-      result: document.getElementById("result-screen")
-    };
-    const el = {
-      bestStart: document.getElementById("best-score-start"),
-      timerFill: document.getElementById("timer-fill"),
-      hearts: document.getElementById("hearts"),
-      scorePill: document.getElementById("score-pill"),
-      qCounter: document.getElementById("q-counter"),
-      timePill: document.getElementById("time-pill"),
-      flagDisplay: document.getElementById("flag-display"),
-      countryName: document.getElementById("country-name"),
-      comboBadge: document.getElementById("combo-badge"),
-      questionCard: document.getElementById("question-card"),
-      optionsGrid: document.getElementById("options-grid"),
-      landmarkBadge: document.getElementById("landmark-badge"),
-      rankBadge: document.getElementById("rank-badge"),
-      finalScore: document.getElementById("final-score"),
-      newRecordBadge: document.getElementById("new-record-badge"),
-      statAccuracy: document.getElementById("stat-accuracy"),
-      statCorrect: document.getElementById("stat-correct"),
-      statCombo: document.getElementById("stat-combo")
-    };
+    let selectedMode = "speed";
+    let selectedDiff = "easy";
+    let selectedRegion = "all";
 
-    let selectedMode = "easy";
-    let state = {
-      deck: [],
-      index: 0,
-      score: 0,
-      lives: 3,
-      combo: 0,
-      maxCombo: 0,
-      correctCount: 0,
-      answeredCount: 0,
-      locked: false,
-      timeLeft: 10,
-      maxTime: 10,
-      timerId: null
-    };
+    let quizPool = [];
+    let currentIndex = 0;
+    let currentQuestion = null;
+    let score = 0;
+    let combo = 0;
+    let maxCombo = 0;
+    let correctCount = 0;
+    let hearts = 3;
+    let timeLeft = 10;
+    let maxTime = 10;
+    let timerId = null;
+    let isLocked = false;
+    let nextQTimeout = null;
 
-    function getBestScore() {
-      try { return Number(localStorage.getItem(BEST_KEY)) || 0; } catch (e) { return 0; }
-    }
-    function saveBestScore(v) {
-      try { localStorage.setItem(BEST_KEY, String(v)); } catch (e) {}
-    }
-    el.bestStart.textContent = getBestScore().toLocaleString();
-
-    function showScreen(name) {
-      Object.values(screens).forEach((s) => s.classList.remove("active"));
-      screens[name].classList.add("active");
+    function getFilteredPool() {
+      if (selectedRegion === "all") return COUNTRIES.slice();
+      return COUNTRIES.filter(function(item) { return item.r === selectedRegion; });
     }
 
     function shuffle(arr) {
-      const copy = [...arr];
-      for (let i = copy.length - 1; i > 0; i--) {
+      const a = arr.slice();
+      for (let i = a.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
-        [copy[i], copy[j]] = [copy[j], copy[i]];
+        const tmp = a[i];
+        a[i] = a[j];
+        a[j] = tmp;
       }
-      return copy;
+      return a;
     }
 
-    function triggerFlash(type) {
-      const f = document.getElementById("flash-overlay");
-      f.className = "";
-      void f.offsetWidth;
-      f.className = type;
+    function showScreen(name) {
+      const screens = ["start", "game", "result"];
+      screens.forEach(function(s) {
+        const el = document.getElementById("screen-" + s);
+        if (el) {
+          if (s === name) el.classList.remove("hidden-screen");
+          else el.classList.add("hidden-screen");
+        }
+      });
     }
 
-    function spawnFloatingScore(text, targetEl) {
-      const rect = targetEl ? targetEl.getBoundingClientRect() : { left: window.innerWidth / 2, top: window.innerHeight / 2, width: 0 };
-      const pop = document.createElement("div");
-      pop.className = "score-popup";
-      pop.textContent = text;
-      pop.style.left = rect.left + rect.width / 2 + "px";
-      pop.style.top = rect.top + "px";
-      document.body.appendChild(pop);
-      setTimeout(() => pop.remove(), 920);
-    }
-
-    function updateHUD() {
-      el.scorePill.textContent = `⭐ ${state.score.toLocaleString()}`;
-      const total = MODES[selectedMode].lives;
-      let h = "";
-      for (let i = 0; i < total; i++) {
-        h += `<span style="opacity:${i >= state.lives ? 0.25 : 1};filter:${i >= state.lives ? "grayscale(1)" : "none"}">💖</span>`;
-      }
-      el.hearts.innerHTML = h;
-
-      if (state.combo >= 2) {
-        el.comboBadge.classList.remove("hidden");
-        el.comboBadge.textContent = `🔥 ${state.combo}콤보! (+${Math.min(state.combo * 20, 120)})`;
-      } else {
-        el.comboBadge.classList.add("hidden");
-      }
+    function updatePoolCountLabel() {
+      const el = document.getElementById("pool-count-label");
+      if (el) el.textContent = getFilteredPool().length + "개국 출제";
     }
 
     function clearTimer() {
-      if (state.timerId) {
-        clearInterval(state.timerId);
-        state.timerId = null;
+      if (timerId) {
+        clearInterval(timerId);
+        timerId = null;
+      }
+      if (nextQTimeout) {
+        clearTimeout(nextQTimeout);
+        nextQTimeout = null;
       }
     }
 
-    function startTimer() {
-      clearTimer();
-      const startTime = Date.now();
-      const durationMs = state.maxTime * 1000;
-      state.timeLeft = state.maxTime;
-      updateTimerUI(1);
+    function triggerFlashAndStickers() {
+      const flash = document.getElementById("flash-overlay");
+      if (flash) {
+        flash.classList.remove("flash-active");
+        void flash.offsetWidth;
+        flash.classList.add("flash-active");
+      }
+      const emojis = ["💖", "⭐", "✨", "🎀", "🌈", "🌸"];
+      for (let i = 0; i < 8; i++) {
+        const s = document.createElement("div");
+        s.className = "float-sticker";
+        s.textContent = emojis[i % emojis.length];
+        s.style.left = (45 + Math.random() * 10) + "vw";
+        s.style.top = (36 + Math.random() * 8) + "vh";
+        const angle = (i / 8) * Math.PI * 2;
+        const dist = 90 + Math.random() * 80;
+        s.style.setProperty("--dx", Math.cos(angle) * dist + "px");
+        s.style.setProperty("--dy", Math.sin(angle) * dist + "px");
+        s.style.setProperty("--rot", (Math.random() * 90 - 45) + "deg");
+        document.body.appendChild(s);
+        setTimeout(function() { if (s.parentNode) s.parentNode.removeChild(s); }, 950);
+      }
+    }
 
-      state.timerId = setInterval(() => {
-        const remainMs = Math.max(0, durationMs - (Date.now() - startTime));
-        state.timeLeft = remainMs / 1000;
-        updateTimerUI(remainMs / durationMs);
-        if (remainMs <= 0) {
-          clearTimer();
-          handleTimeout();
+    function showScorePopup(text) {
+      const pop = document.getElementById("score-popup");
+      if (!pop) return;
+      pop.textContent = text;
+      pop.classList.remove("popup-active");
+      void pop.offsetWidth;
+      pop.classList.add("popup-active");
+    }
+
+    function updateHUD() {
+      const pEl = document.getElementById("hud-progress");
+      const hEl = document.getElementById("hud-hearts");
+      const sEl = document.getElementById("hud-score");
+      const cBadge = document.getElementById("hud-combo-badge");
+      const cEl = document.getElementById("hud-combo");
+
+      if (sEl) sEl.textContent = score;
+      if (selectedMode === "speed") {
+        if (pEl) pEl.textContent = (currentIndex + 1) + " / 15";
+        if (hEl) hEl.classList.add("hidden");
+      } else if (selectedMode === "survival") {
+        if (pEl) pEl.textContent = (currentIndex + 1) + "문제째";
+        if (hEl) {
+          hEl.classList.remove("hidden");
+          let hs = "";
+          for (let i = 0; i < 3; i++) hs += i < hearts ? "❤️" : "🤍";
+          hEl.textContent = hs;
         }
-      }, 60);
-    }
+      } else if (selectedMode === "timeattack") {
+        if (pEl) pEl.textContent = "정답 " + correctCount;
+        if (hEl) hEl.classList.add("hidden");
+      } else {
+        if (pEl) pEl.textContent = (currentIndex + 1) + " / " + quizPool.length;
+        if (hEl) hEl.classList.add("hidden");
+      }
 
-    function updateTimerUI(ratio) {
-      el.timerFill.style.width = `${Math.max(0, Math.min(100, ratio * 100))}%`;
-      el.timePill.textContent = `⏱ ${state.timeLeft.toFixed(1)}`;
-      el.timerFill.classList.remove("warn", "danger");
-      if (state.timeLeft <= 3.0) {
-        el.timerFill.classList.add("danger");
-      } else if (ratio < 0.55) {
-        el.timerFill.classList.add("warn");
+      if (combo >= 2 && cBadge && cEl) {
+        cBadge.classList.remove("hidden");
+        cEl.textContent = combo;
+        cBadge.classList.remove("combo-pop");
+        void cBadge.offsetWidth;
+        cBadge.classList.add("combo-pop");
+      } else if (cBadge) {
+        cBadge.classList.add("hidden");
       }
     }
 
-    function startGame() {
-      playClickSound();
-      const cfg = MODES[selectedMode];
-      const pool = COUNTRIES.filter((c) => cfg.tiers.includes(c.tier));
-      const shuffled = shuffle(pool);
-      state = {
-        deck: shuffled.slice(0, Math.min(cfg.totalQ, shuffled.length)),
-        index: 0,
-        score: 0,
-        lives: cfg.lives,
-        combo: 0,
-        maxCombo: 0,
-        correctCount: 0,
-        answeredCount: 0,
-        locked: false,
-        timeLeft: cfg.timePerQ,
-        maxTime: cfg.timePerQ,
-        timerId: null
-      };
+    function updateTimerUI() {
+      const wrap = document.getElementById("timer-bar-wrap");
+      const fill = document.getElementById("timer-fill");
+      const txt = document.getElementById("timer-text");
+      if (selectedMode === "practice") {
+        if (wrap) wrap.classList.add("hidden");
+        return;
+      }
+      if (wrap) wrap.classList.remove("hidden");
+      const pct = Math.max(0, Math.min(100, (timeLeft / maxTime) * 100));
+      if (fill) fill.style.width = pct + "%";
+      if (txt) txt.textContent = Math.max(0, timeLeft).toFixed(1) + "초";
+    }
+
+    function startQuestionTimer() {
+      if (selectedMode === "practice" || selectedMode === "timeattack") return;
+      if (timerId) clearInterval(timerId);
+      maxTime = selectedMode === "survival" ? 8 : (selectedDiff === "easy" ? 10 : (selectedDiff === "normal" ? 7 : 5));
+      timeLeft = maxTime;
+      updateTimerUI();
+      timerId = setInterval(function() {
+        timeLeft -= 0.1;
+        updateTimerUI();
+        if (timeLeft <= 0) {
+          clearInterval(timerId);
+          timerId = null;
+          if (!isLocked) handleAnswer(-1, true);
+        }
+      }, 100);
+    }
+
+    function buildChoices(correctItem) {
+      const sameRegion = COUNTRIES.filter(function(c) { return c.r === correctItem.r && c.k !== correctItem.k; });
+      const others = COUNTRIES.filter(function(c) { return c.r !== correctItem.r && c.k !== correctItem.k; });
+      const wrongCandidates = shuffle(sameRegion).concat(shuffle(others));
+      const picked = [];
+      for (let i = 0; i < wrongCandidates.length && picked.length < 3; i++) {
+        if (picked.indexOf(wrongCandidates[i].k) === -1) {
+          picked.push(wrongCandidates[i].k);
+        }
+      }
+      picked.push(correctItem.k);
+      return shuffle(picked);
+    }
+
+    function renderQuestion() {
+      isLocked = false;
       cameraShowcase = false;
-      clearLandmark3D();
-      showScreen("quiz");
-      updateHUD();
-      loadQuestion();
-    }
+      hideLandmark3D();
+      const toast = document.getElementById("landmark-toast");
+      if (toast) toast.classList.add("hidden");
 
-    function buildOptions(correctCountry) {
-      const others = shuffle(COUNTRIES.filter((c) => c.capital !== correctCountry.capital));
-      const picks = [];
-      for (const item of others) {
-        if (!picks.includes(item.capital)) picks.push(item.capital);
-        if (picks.length === 3) break;
-      }
-      return shuffle([correctCountry.capital, ...picks]);
-    }
-
-    function loadQuestion() {
-      if (state.index >= state.deck.length || state.lives <= 0) {
+      if (selectedMode === "speed" && currentIndex >= 15) {
         endGame();
         return;
       }
-      state.locked = false;
-      cameraShowcase = false;
-      el.landmarkBadge.className = "hide glass rounded-full px-4 py-1.5 text-xs sm:text-sm font-black text-pink-600 shadow-lg";
+      if (currentIndex >= quizPool.length) {
+        quizPool = shuffle(getFilteredPool());
+        currentIndex = 0;
+      }
 
-      const current = state.deck[state.index];
-      el.qCounter.textContent = `${state.index + 1} / ${state.deck.length}`;
-      el.flagDisplay.textContent = current.flag;
-      el.countryName.textContent = current.name;
+      currentQuestion = quizPool[currentIndex];
+      const choices = buildChoices(currentQuestion);
 
-      const options = buildOptions(current);
-      el.optionsGrid.innerHTML = "";
-      options.forEach((cap) => {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "option-btn rounded-2xl py-3.5 px-2 text-base sm:text-lg font-black text-[#4a2e3d]";
-        btn.textContent = cap;
-        btn.addEventListener("click", () => handleAnswer(btn, cap, current));
-        el.optionsGrid.appendChild(btn);
+      document.getElementById("q-region").textContent = REGION_LABELS[currentQuestion.r] || "세계";
+      document.getElementById("q-mode-label").textContent = MODE_LABELS[selectedMode] || "퀴즈";
+      document.getElementById("q-country").textContent = currentQuestion.c;
+
+      const btns = document.querySelectorAll("#choices-grid .choice-btn");
+      btns.forEach(function(btn, i) {
+        btn.disabled = false;
+        btn.textContent = choices[i];
+        btn.dataset.value = choices[i];
+        btn.className = "choice-btn choice-" + i;
       });
 
-      startTimer();
-    }
-
-    function handleAnswer(btn, picked, current) {
-      if (state.locked) return;
-      state.locked = true;
-      clearTimer();
-      state.answeredCount++;
-
-      const allBtns = [...el.optionsGrid.querySelectorAll(".option-btn")];
-      allBtns.forEach((b) => (b.disabled = true));
-
-      if (picked === current.capital) {
-        state.correctCount++;
-        state.combo++;
-        if (state.combo > state.maxCombo) state.maxCombo = state.combo;
-
-        const gained = 100 + Math.round((state.timeLeft / state.maxTime) * 100) + (state.combo >= 2 ? Math.min(state.combo * 20, 120) : 0);
-        state.score += gained;
-
-        btn.classList.add("correct");
-        allBtns.forEach((b) => { if (b !== btn) b.classList.add("dimmed"); });
-
-        triggerFlash("correct");
-        playCorrectSound(state.combo);
-        spawnFloatingScore(`+${gained}`, btn);
-
-        // 3D Celebration & Landmark Reveal!
-        bearState = "happy";
-        bearStateTimer = 1.45;
-        cameraShowcase = true;
-        showLandmark3D(current.landmark);
-
-        el.landmarkBadge.textContent = current.landmarkLabel;
-        el.landmarkBadge.className = "show glass rounded-full px-4 py-1.5 text-xs sm:text-sm font-black text-pink-600 shadow-lg";
-
-        updateHUD();
-        setTimeout(() => {
-          state.index++;
-          loadQuestion();
-        }, 1550);
-      } else {
-        state.combo = 0;
-        state.lives--;
-        btn.classList.add("wrong");
-        allBtns.forEach((b) => {
-          if (b.textContent === current.capital) b.classList.add("correct");
-          else if (b !== btn) b.classList.add("dimmed");
-        });
-
-        triggerFlash("wrong");
-        playWrongSound();
-        bearState = "sad";
-        bearStateTimer = 1.0;
-
-        el.questionCard.classList.remove("shake");
-        void el.questionCard.offsetWidth;
-        el.questionCard.classList.add("shake");
-        el.landmarkBadge.textContent = `정답은 '${current.capital}'!`;
-        el.landmarkBadge.className = "show glass rounded-full px-4 py-1.5 text-xs sm:text-sm font-black text-rose-500 shadow-lg";
-        updateHUD();
-
-        setTimeout(() => {
-          state.index++;
-          loadQuestion();
-        }, 1150);
+      updateHUD();
+      if (selectedMode !== "timeattack") {
+        startQuestionTimer();
       }
     }
 
-    function handleTimeout() {
-      if (state.locked) return;
-      state.locked = true;
-      state.answeredCount++;
-      state.combo = 0;
-      state.lives--;
+    function handleAnswer(btnIdx, isTimeout) {
+      if (isLocked) return;
+      isLocked = true;
+      if (selectedMode !== "timeattack" && timerId) {
+        clearInterval(timerId);
+        timerId = null;
+      }
 
-      const current = state.deck[state.index];
-      const allBtns = [...el.optionsGrid.querySelectorAll(".option-btn")];
-      allBtns.forEach((b) => {
-        b.disabled = true;
-        if (b.textContent === current.capital) b.classList.add("correct");
-        else b.classList.add("dimmed");
+      const btns = document.querySelectorAll("#choices-grid .choice-btn");
+      const chosenVal = btnIdx >= 0 ? btns[btnIdx].dataset.value : null;
+      const isCorrect = !isTimeout && chosenVal === currentQuestion.k;
+
+      btns.forEach(function(btn, i) {
+        btn.disabled = true;
+        if (btn.dataset.value === currentQuestion.k) {
+          btn.classList.add("choice-correct");
+        } else if (i === btnIdx && !isCorrect) {
+          btn.classList.add("choice-wrong");
+        } else {
+          btn.classList.add("choice-dim");
+        }
       });
 
-      triggerFlash("wrong");
-      playWrongSound();
-      bearState = "sad";
-      bearStateTimer = 1.0;
-      el.landmarkBadge.textContent = `시간 초과! 정답은 '${current.capital}'`;
-      el.landmarkBadge.className = "show glass rounded-full px-4 py-1.5 text-xs sm:text-sm font-black text-rose-500 shadow-lg";
+      if (isCorrect) {
+        combo += 1;
+        if (combo > maxCombo) maxCombo = combo;
+        correctCount += 1;
+        const speedBonus = (selectedMode === "practice" || selectedMode === "timeattack") ? 30 : Math.round(Math.max(0, timeLeft) * 10);
+        const pts = 100 + combo * 20 + speedBonus;
+        score += pts;
+
+        bearMood = "happy";
+        bearMoodTimer = 1.4;
+        cameraShowcase = true;
+
+        playCorrectSound(combo);
+        triggerFlashAndStickers();
+        showScorePopup("+" + pts);
+        showLandmark3D(currentQuestion.lm || null);
+        spawnConfetti3D();
+
+        const toast = document.getElementById("landmark-toast");
+        if (toast) {
+          const lmLabel = currentQuestion.lm && LANDMARK_NAMES[currentQuestion.lm]
+            ? "🏰 " + LANDMARK_NAMES[currentQuestion.lm] + " 등장!"
+            : "✨ 정답! " + currentQuestion.k + " 축하 팝업!";
+          toast.textContent = lmLabel;
+          toast.classList.remove("hidden");
+        }
+      } else {
+        combo = 0;
+        bearMood = "sad";
+        bearMoodTimer = 1.0;
+        playWrongSound();
+        showScorePopup(isTimeout ? "시간 초과!" : "아쉬워요!");
+
+        if (selectedMode === "survival") {
+          hearts -= 1;
+        }
+      }
+
       updateHUD();
 
-      setTimeout(() => {
-        state.index++;
-        loadQuestion();
-      }, 1150);
+      const delay = selectedMode === "timeattack" ? 650 : (isCorrect ? 1350 : 1050);
+      nextQTimeout = setTimeout(function() {
+        if (selectedMode === "survival" && hearts <= 0) {
+          endGame();
+          return;
+        }
+        currentIndex += 1;
+        renderQuestion();
+      }, delay);
+    }
+
+    function startGame() {
+      startBGM();
+      playClickSound();
+      clearTimer();
+
+      const pool = getFilteredPool();
+      if (selectedMode === "speed") {
+        // Favor slightly easier/famous tiers first for balanced fun
+        const t1 = shuffle(pool.filter(function(c) { return c.t === 1; }));
+        const t2 = shuffle(pool.filter(function(c) { return c.t === 2; }));
+        const t3 = shuffle(pool.filter(function(c) { return c.t === 3; }));
+        quizPool = selectedDiff === "easy" ? t1.concat(t2, t3) : shuffle(pool);
+      } else {
+        quizPool = shuffle(pool);
+      }
+
+      currentIndex = 0;
+      score = 0;
+      combo = 0;
+      maxCombo = 0;
+      correctCount = 0;
+      hearts = 3;
+      bearMood = "idle";
+      cameraShowcase = false;
+
+      showScreen("game");
+      if (selectedMode === "timeattack") {
+        maxTime = 60;
+        timeLeft = 60;
+        updateTimerUI();
+        timerId = setInterval(function() {
+          timeLeft -= 0.1;
+          updateTimerUI();
+          if (timeLeft <= 0) {
+            clearInterval(timerId);
+            timerId = null;
+            endGame();
+          }
+        }, 100);
+      }
+      renderQuestion();
     }
 
     function endGame() {
       clearTimer();
       playFanfare();
-      showScreen("result");
       cameraShowcase = true;
+      bearMood = "happy";
+      bearMoodTimer = 4.0;
+      showScreen("result");
 
-      const accuracy = state.answeredCount > 0 ? Math.round((state.correctCount / state.answeredCount) * 100) : 0;
-      const prevBest = getBestScore();
-      const isNew = state.score > prevBest && state.score > 0;
-      if (isNew) {
-        saveBestScore(state.score);
-        el.bestStart.textContent = state.score.toLocaleString();
+      document.getElementById("res-score").textContent = score;
+      document.getElementById("res-correct").textContent = correctCount;
+      document.getElementById("res-combo").textContent = maxCombo;
+
+      let emoji = "🎉";
+      let title = "정말 잘했어요!";
+      let sub = "핑핑곰이 신나서 박수 치고 있어요!";
+      if (score >= 1800 || correctCount >= 12) {
+        emoji = "👑";
+        title = "수도 박사님 등장!";
+        sub = "대단해요! 전 세계 수도가 손바닥 안에 있네요!";
+      } else if (correctCount === 0) {
+        emoji = "🧸";
+        title = "핑핑곰과 다시 도전!";
+        sub = "연습 모드에서 천천히 익혀볼까요?";
       }
-
-      el.finalScore.textContent = state.score.toLocaleString();
-      el.newRecordBadge.classList.toggle("hidden", !isNew);
-      el.statAccuracy.textContent = `${accuracy}%`;
-      el.statCorrect.textContent = `${state.correctCount} / ${state.deck.length}`;
-      el.statCombo.textContent = `${state.maxCombo}콤보`;
-
-      let rank = "🐣 병아리 탐험가";
-      if (accuracy >= 90 && state.correctCount >= 8) rank = "👑 수도 천재 핑핑곰";
-      else if (accuracy >= 70) rank = "✈️ 세계 여행 박사님";
-      else if (accuracy >= 45) rank = "🗺️ 두근두근 지도 요정";
-      el.rankBadge.textContent = rank;
-
-      if (accuracy >= 60) {
-        bearState = "happy";
-        bearStateTimer = 2.0;
-        spawn3DBurst(0, 2.2, 0, 26);
-      }
+      document.getElementById("res-emoji").textContent = emoji;
+      document.getElementById("res-title").textContent = title;
+      document.getElementById("res-subtitle").textContent = sub;
     }
 
     /* =====================================================================
-       6. EVENTS & BOOTSTRAP
+       5. EVENT LISTENERS & INITIALIZATION
        ===================================================================== */
-    document.querySelectorAll(".diff-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        playClickSound();
-        document.querySelectorAll(".diff-btn").forEach((b) => b.classList.remove("selected"));
-        btn.classList.add("selected");
-        selectedMode = btn.dataset.mode;
+    function bindUI() {
+      // Mode pills
+      document.querySelectorAll("#mode-group button").forEach(function(btn) {
+        btn.addEventListener("click", function() {
+          playClickSound();
+          selectedMode = btn.dataset.mode;
+          document.querySelectorAll("#mode-group button").forEach(function(b) { b.classList.remove("active"); });
+          btn.classList.add("active");
+          const diffWrap = document.getElementById("difficulty-wrap");
+          if (diffWrap) diffWrap.style.display = selectedMode === "speed" ? "block" : "none";
+        });
       });
-    });
 
-    document.getElementById("start-btn").addEventListener("click", startGame);
-    document.getElementById("retry-btn").addEventListener("click", startGame);
-    document.getElementById("home-btn").addEventListener("click", () => {
-      playClickSound();
-      clearTimer();
-      cameraShowcase = false;
-      clearLandmark3D();
-      showScreen("start");
-    });
+      // Difficulty pills
+      document.querySelectorAll("#diff-group button").forEach(function(btn) {
+        btn.addEventListener("click", function() {
+          playClickSound();
+          selectedDiff = btn.dataset.diff;
+          document.querySelectorAll("#diff-group button").forEach(function(b) { b.classList.remove("active"); });
+          btn.classList.add("active");
+        });
+      });
 
-    document.getElementById("sound-toggle").addEventListener("click", () => {
-      soundEnabled = !soundEnabled;
-      document.getElementById("sound-icon").textContent = soundEnabled ? "🔊" : "🔇";
-      document.getElementById("sound-text").textContent = soundEnabled ? "ON" : "OFF";
-      if (soundEnabled) playClickSound();
-    });
+      // Region pills
+      document.querySelectorAll("#region-group button").forEach(function(btn) {
+        btn.addEventListener("click", function() {
+          playClickSound();
+          selectedRegion = btn.dataset.region;
+          document.querySelectorAll("#region-group button").forEach(function(b) { b.classList.remove("active"); });
+          btn.classList.add("active");
+          updatePoolCountLabel();
+        });
+      });
 
-    window.addEventListener("load", () => {
+      // Choice buttons
+      document.querySelectorAll("#choices-grid .choice-btn").forEach(function(btn) {
+        btn.addEventListener("click", function() {
+          const idx = parseInt(btn.dataset.idx, 10);
+          handleAnswer(idx, false);
+        });
+      });
+
+      // Start / Replay / Home buttons
+      document.getElementById("start-btn").addEventListener("click", startGame);
+      document.getElementById("replay-btn").addEventListener("click", startGame);
+      document.getElementById("home-btn").addEventListener("click", function() {
+        playClickSound();
+        clearTimer();
+        hideLandmark3D();
+        cameraShowcase = false;
+        showScreen("start");
+      });
+      document.getElementById("top-home-btn").addEventListener("click", function() {
+        playClickSound();
+        clearTimer();
+        hideLandmark3D();
+        cameraShowcase = false;
+        showScreen("start");
+      });
+
+      // BGM toggle
+      document.getElementById("bgm-toggle").addEventListener("click", function() {
+        bgmEnabled = !bgmEnabled;
+        document.getElementById("bgm-icon").textContent = bgmEnabled ? "🎵" : "🔕";
+        document.getElementById("bgm-text").textContent = bgmEnabled ? "ON" : "OFF";
+        if (bgmEnabled) {
+          startBGM();
+          playClickSound();
+        } else {
+          stopBGM();
+        }
+      });
+
+      // SFX toggle
+      document.getElementById("sound-toggle").addEventListener("click", function() {
+        soundEnabled = !soundEnabled;
+        document.getElementById("sound-icon").textContent = soundEnabled ? "🔊" : "🔇";
+        document.getElementById("sound-text").textContent = soundEnabled ? "ON" : "OFF";
+        if (soundEnabled) playClickSound();
+      });
+
+      // Unlock AudioContext on first user gesture
+      function unlockAudio() {
+        if (bgmEnabled && !bgmRunning) startBGM();
+        document.removeEventListener("pointerdown", unlockAudio);
+      }
+      document.addEventListener("pointerdown", unlockAudio, { passive: true });
+    }
+
+    window.addEventListener("load", function() {
+      bindUI();
+      updatePoolCountLabel();
       init3D();
       animate3D();
     });
