@@ -1,0 +1,1472 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>핑핑곰의 3D 스피드 수도 퀴즈</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <style>
+    :root {
+      --pink-100: #ffe3ee;
+      --pink-300: #ff94c2;
+      --pink-500: #ef478f;
+      --mint-400: #34d399;
+      --yellow-400: #fbbf24;
+      --coral-500: #f43f5e;
+      --ink: #4a2e3d;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", "Pretendard", system-ui, sans-serif;
+      background: linear-gradient(180deg, #ffe5f1 0%, #fff7e6 55%, #dffaf0 100%);
+      color: var(--ink);
+    }
+
+    /* Fullscreen 3D Canvas */
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 1;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Cute Screen Flash Overlay */
+    #flash-overlay {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 40;
+      opacity: 0;
+    }
+    #flash-overlay.correct {
+      background: radial-gradient(circle, rgba(255,255,255,0.92) 0%, rgba(255,194,218,0.65) 50%, rgba(174,240,220,0.4) 100%);
+      animation: flashCorrect 520ms ease-out forwards;
+    }
+    #flash-overlay.wrong {
+      background: radial-gradient(circle, rgba(255,240,243,0.75) 0%, rgba(253,164,175,0.5) 60%, rgba(244,63,94,0.28) 100%);
+      animation: flashWrong 380ms ease-out forwards;
+    }
+    @keyframes flashCorrect {
+      0% { opacity: 0.95; }
+      35% { opacity: 0.6; }
+      100% { opacity: 0; }
+    }
+    @keyframes flashWrong {
+      0% { opacity: 0.85; }
+      100% { opacity: 0; }
+    }
+
+    /* Glassmorphism UI Layer */
+    .ui-layer {
+      position: fixed;
+      inset: 0;
+      z-index: 20;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 12px 14px calc(64px + env(safe-area-inset-bottom, 0px));
+    }
+
+    .pointer-auto { pointer-events: auto; }
+
+    .glass {
+      background: rgba(255, 252, 248, 0.78);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 2px solid rgba(255, 255, 255, 0.9);
+      box-shadow: 0 10px 26px rgba(239, 71, 143, 0.14);
+    }
+
+    .screen {
+      display: none;
+      width: 100%;
+      height: 100%;
+      flex-direction: column;
+    }
+    .screen.active {
+      display: flex;
+      animation: fadeUp 0.28s ease-out;
+    }
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Timer bar */
+    .timer-track {
+      width: 100%;
+      height: 10px;
+      background: rgba(255, 255, 255, 0.65);
+      border-radius: 999px;
+      overflow: hidden;
+      border: 1.5px solid rgba(255, 255, 255, 0.9);
+    }
+    .timer-fill {
+      height: 100%;
+      width: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #34d399, #6ee7b7);
+      transition: width 0.06s linear, background 0.25s ease;
+    }
+    .timer-fill.warn {
+      background: linear-gradient(90deg, #fbbf24, #fde047);
+    }
+    .timer-fill.danger {
+      background: linear-gradient(90deg, #f43f5e, #fda4af);
+    }
+
+    /* Buttons */
+    .diff-btn {
+      transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease;
+      cursor: pointer;
+    }
+    .diff-btn:active { transform: scale(0.97); }
+    .diff-btn.selected {
+      border-color: #ff6aa8 !important;
+      background: rgba(255, 240, 246, 0.95) !important;
+      box-shadow: 0 6px 18px rgba(239, 71, 143, 0.2);
+    }
+
+    .primary-btn {
+      background: linear-gradient(180deg, #ff7eb6 0%, #ef478f 100%);
+      box-shadow: 0 5px 0 #c92d72, 0 12px 24px rgba(239, 71, 143, 0.3);
+      transition: transform 0.1s ease, box-shadow 0.1s ease;
+      cursor: pointer;
+    }
+    .primary-btn:active {
+      transform: translateY(3px);
+      box-shadow: 0 2px 0 #c92d72, 0 6px 12px rgba(239, 71, 143, 0.25);
+    }
+
+    .option-btn {
+      background: rgba(255, 255, 255, 0.88);
+      backdrop-filter: blur(8px);
+      border: 2.5px solid #ffc2da;
+      box-shadow: 0 4px 0 rgba(255, 194, 218, 0.85), 0 8px 16px rgba(74, 46, 61, 0.08);
+      transition: transform 0.1s ease, background 0.18s ease, border-color 0.18s ease;
+      cursor: pointer;
+    }
+    .option-btn:nth-child(2) { border-color: #fde68a; box-shadow: 0 4px 0 #fde68a, 0 8px 16px rgba(74, 46, 61, 0.08); }
+    .option-btn:nth-child(3) { border-color: #bae6fd; box-shadow: 0 4px 0 #bae6fd, 0 8px 16px rgba(74, 46, 61, 0.08); }
+    .option-btn:nth-child(4) { border-color: #ddd6fe; box-shadow: 0 4px 0 #ddd6fe, 0 8px 16px rgba(74, 46, 61, 0.08); }
+    .option-btn:active:not(:disabled) { transform: translateY(2px); }
+    .option-btn:disabled { cursor: default; }
+    .option-btn.correct {
+      background: linear-gradient(180deg, #6ee7b7, #10b981) !important;
+      border-color: #059669 !important;
+      color: #fff !important;
+      box-shadow: 0 4px 0 #047857, 0 10px 22px rgba(16, 185, 129, 0.35) !important;
+    }
+    .option-btn.wrong {
+      background: linear-gradient(180deg, #fda4af, #f43f5e) !important;
+      border-color: #e11d48 !important;
+      color: #fff !important;
+      box-shadow: 0 4px 0 #be123c !important;
+    }
+    .option-btn.dimmed { opacity: 0.48; }
+
+    .shake {
+      animation: shakeAnim 0.36s ease-in-out;
+    }
+    @keyframes shakeAnim {
+      0%, 100% { transform: translateX(0); }
+      20% { transform: translateX(-8px); }
+      40% { transform: translateX(8px); }
+      60% { transform: translateX(-5px); }
+      80% { transform: translateX(5px); }
+    }
+
+    #landmark-badge {
+      transition: transform 0.35s cubic-bezier(0.22, 1.5, 0.36, 1), opacity 0.25s ease;
+    }
+    #landmark-badge.show {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+    #landmark-badge.hide {
+      opacity: 0;
+      transform: translateY(12px) scale(0.8);
+    }
+
+    .score-popup {
+      position: fixed;
+      z-index: 45;
+      pointer-events: none;
+      font-size: 24px;
+      font-weight: 900;
+      color: #059669;
+      text-shadow: 0 2px 0 #fff, 0 4px 12px rgba(16, 185, 129, 0.35);
+      animation: floatScore 0.9s ease-out forwards;
+      white-space: nowrap;
+    }
+    @keyframes floatScore {
+      0% { opacity: 1; transform: translate(-50%, 0) scale(0.75); }
+      30% { opacity: 1; transform: translate(-50%, -20px) scale(1.15); }
+      100% { opacity: 0; transform: translate(-50%, -70px) scale(1); }
+    }
+  </style>
+</head>
+<body>
+  <!-- 3D World Container -->
+  <div id="canvas-container" aria-hidden="true"></div>
+
+  <!-- Screen Flash Overlay -->
+  <div id="flash-overlay" aria-hidden="true"></div>
+
+  <!-- UI Overlay -->
+  <div class="ui-layer">
+    <!-- Top Utility Bar -->
+    <div class="flex items-center justify-between w-full max-w-lg mx-auto">
+      <div class="glass pointer-auto rounded-full px-3.5 py-1.5 text-xs sm:text-sm font-black text-pink-500 flex items-center gap-1.5">
+        <span>🧸</span>
+        <span>핑핑곰 3D 수도 퀴즈</span>
+      </div>
+      <button id="sound-toggle" type="button" class="glass pointer-auto rounded-full px-3 py-1.5 text-xs font-extrabold text-pink-500 flex items-center gap-1 active:scale-95 transition">
+        <span id="sound-icon">🔊</span>
+        <span id="sound-text">ON</span>
+      </button>
+    </div>
+
+    <!-- START SCREEN -->
+    <section id="start-screen" class="screen active justify-between w-full max-w-lg mx-auto pt-4">
+      <div class="text-center mt-2">
+        <div class="inline-block glass rounded-full px-3 py-1 text-[11px] font-extrabold text-pink-500 mb-1.5">
+          LOW-POLY 3D 스피드 챌린지
+        </div>
+        <h1 class="text-3xl sm:text-4xl font-black text-pink-500 leading-tight drop-shadow-[0_2px_0_rgba(255,255,255,0.95)]">
+          핑핑곰의 3D<br />스피드 수도 퀴즈
+        </h1>
+        <p class="text-xs sm:text-sm font-bold text-[#6e4b5e] mt-1 drop-shadow-[0_1px_0_rgba(255,255,255,0.9)]">
+          정답을 맞추면 해당 수도의 3D 명물이 뿅! 나타나요 💗
+        </p>
+      </div>
+
+      <!-- Spacer so the 3D bear & floating island shine in the middle -->
+      <div class="flex-1 min-h-[160px]"></div>
+
+      <!-- Bottom Start Controls -->
+      <div class="pointer-auto glass rounded-3xl p-3.5 flex flex-col gap-2.5">
+        <div class="grid grid-cols-3 gap-2" role="radiogroup" aria-label="난이도 선택">
+          <button type="button" class="diff-btn selected rounded-2xl border-2 border-pink-200 bg-white/80 py-2.5 px-2 text-center" data-mode="easy">
+            <div class="text-lg">🌸</div>
+            <div class="text-xs font-black text-[#4a2e3d]">쉬움</div>
+            <div class="text-[11px] font-bold text-pink-500">10초 · 10문제</div>
+          </button>
+          <button type="button" class="diff-btn rounded-2xl border-2 border-amber-200 bg-white/80 py-2.5 px-2 text-center" data-mode="normal">
+            <div class="text-lg">⭐</div>
+            <div class="text-xs font-black text-[#4a2e3d]">보통</div>
+            <div class="text-[11px] font-bold text-amber-600">7초 · 12문제</div>
+          </button>
+          <button type="button" class="diff-btn rounded-2xl border-2 border-emerald-200 bg-white/80 py-2.5 px-2 text-center" data-mode="speed">
+            <div class="text-lg">⚡</div>
+            <div class="text-xs font-black text-[#4a2e3d]">스피드</div>
+            <div class="text-[11px] font-bold text-emerald-600">5초 · 15문제</div>
+          </button>
+        </div>
+        <button id="start-btn" type="button" class="primary-btn w-full rounded-2xl py-3.5 text-base sm:text-lg font-black text-white">
+          게임 시작하기 💗
+        </button>
+        <div class="text-center text-xs font-extrabold text-[#7c586b]">
+          👑 최고 기록: <span id="best-score-start">0</span>점
+        </div>
+      </div>
+    </section>
+
+    <!-- QUIZ SCREEN -->
+    <section id="quiz-screen" class="screen justify-between w-full max-w-lg mx-auto pt-2.5">
+      <!-- Top HUD + Question -->
+      <div class="flex flex-col gap-2">
+        <div class="timer-track">
+          <div id="timer-fill" class="timer-fill"></div>
+        </div>
+
+        <div class="flex items-center justify-between gap-2 text-xs font-black">
+          <div class="flex items-center gap-1.5">
+            <div id="hearts" class="glass rounded-full px-2.5 py-1 flex gap-0.5 text-sm"></div>
+            <div id="score-pill" class="glass rounded-full px-2.5 py-1 text-amber-600">⭐ 0</div>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <div id="q-counter" class="glass rounded-full px-2.5 py-1 text-pink-500">1 / 10</div>
+            <div id="time-pill" class="glass rounded-full px-2.5 py-1 text-emerald-600 tabular-nums min-w-[54px] text-center">⏱ 10.0</div>
+          </div>
+        </div>
+
+        <!-- Question Card -->
+        <div id="question-card" class="glass rounded-3xl px-4 py-2.5 text-center mx-auto w-full max-w-[340px]">
+          <div class="flex items-center justify-center gap-2.5">
+            <span id="flag-display" class="text-4xl sm:text-5xl leading-none drop-shadow">🇰🇷</span>
+            <div class="text-left">
+              <div class="text-[11px] font-extrabold text-pink-500">이 나라의 수도는?</div>
+              <h2 id="country-name" class="text-xl sm:text-2xl font-black text-[#4a2e3d] leading-tight">대한민국</h2>
+            </div>
+          </div>
+          <div id="combo-badge" class="hidden mt-1.5 inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-pink-500 to-amber-400 px-3 py-0.5 text-[11px] font-black text-white"></div>
+        </div>
+      </div>
+
+      <!-- Center: 3D Showcase Area + Landmark Badge -->
+      <div class="flex-1 flex flex-col items-center justify-end pb-3 min-h-[120px]">
+        <div id="landmark-badge" class="hide glass rounded-full px-4 py-1.5 text-xs sm:text-sm font-black text-pink-600 shadow-lg">
+          🗼 에펠탑 등장!
+        </div>
+      </div>
+
+      <!-- Bottom 2x2 Options -->
+      <div id="options-grid" class="pointer-auto grid grid-cols-2 gap-2.5 w-full"></div>
+    </section>
+
+    <!-- RESULT SCREEN -->
+    <section id="result-screen" class="screen justify-between w-full max-w-lg mx-auto pt-4">
+      <div class="text-center mt-2">
+        <div id="rank-badge" class="inline-flex items-center gap-1.5 glass rounded-full px-4 py-1.5 text-sm font-black text-pink-500">
+          👑 수도 천재 핑핑곰
+        </div>
+      </div>
+
+      <div class="flex-1 min-h-[120px]"></div>
+
+      <div class="pointer-auto glass rounded-3xl p-4 flex flex-col gap-3 text-center">
+        <div>
+          <div class="text-xs font-extrabold text-[#7c586b]">최종 점수</div>
+          <div id="final-score" class="text-4xl font-black text-pink-500 leading-tight my-0.5">0</div>
+          <div id="new-record-badge" class="hidden inline-block rounded-full bg-amber-200 px-2.5 py-0.5 text-[11px] font-black text-amber-800">
+            🎉 NEW 최고 기록!
+          </div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2">
+          <div class="rounded-2xl bg-white/85 border border-pink-100 py-2">
+            <div id="stat-accuracy" class="text-base font-black text-[#4a2e3d]">0%</div>
+            <div class="text-[10px] font-bold text-[#7c586b]">정답률</div>
+          </div>
+          <div class="rounded-2xl bg-white/85 border border-pink-100 py-2">
+            <div id="stat-correct" class="text-base font-black text-[#4a2e3d]">0 / 0</div>
+            <div class="text-[10px] font-bold text-[#7c586b]">맞힌 문제</div>
+          </div>
+          <div class="rounded-2xl bg-white/85 border border-pink-100 py-2">
+            <div id="stat-combo" class="text-base font-black text-[#4a2e3d]">0</div>
+            <div class="text-[10px] font-bold text-[#7c586b]">최대 콤보</div>
+          </div>
+        </div>
+
+        <button id="retry-btn" type="button" class="primary-btn w-full rounded-2xl py-3.5 text-base font-black text-white">
+          다시 도전하기 🔄
+        </button>
+        <button id="home-btn" type="button" class="w-full rounded-2xl border-2 border-pink-200 bg-white/90 py-2.5 text-sm font-extrabold text-pink-500 active:scale-95 transition cursor-pointer">
+          난이도 선택으로 돌아가기
+        </button>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    /* =====================================================================
+       1. DATA: Countries & Landmarks
+       ===================================================================== */
+    const COUNTRIES = [
+      // Tier 1 (Dedicated 3D Landmarks)
+      { flag: "🇰🇷", name: "대한민국", capital: "서울", tier: 1, landmark: "seoul", landmarkLabel: "🗼 남산서울타워 등장!" },
+      { flag: "🇯🇵", name: "일본", capital: "도쿄", tier: 1, landmark: "tokyo", landmarkLabel: "🗼 도쿄타워 등장!" },
+      { flag: "🇫🇷", name: "프랑스", capital: "파리", tier: 1, landmark: "paris", landmarkLabel: "🗼 에펠탑 등장!" },
+      { flag: "🇬🇧", name: "영국", capital: "런던", tier: 1, landmark: "london", landmarkLabel: "🕰️ 빅벤 등장!" },
+      { flag: "🇮🇹", name: "이탈리아", capital: "로마", tier: 1, landmark: "rome", landmarkLabel: "🏛️ 콜로세움 등장!" },
+      { flag: "🇺🇸", name: "미국", capital: "워싱턴 D.C.", tier: 1, landmark: "washington", landmarkLabel: "🗽 워싱턴 기념탑 등장!" },
+      { flag: "🇪🇬", name: "이집트", capital: "카이로", tier: 1, landmark: "cairo", landmarkLabel: "🔺 대피라미드 등장!" },
+      { flag: "🇦🇺", name: "호주", capital: "캔버라", tier: 1, landmark: "sydney", landmarkLabel: "🐚 오페라 하우스 등장!" },
+      { flag: "🇧🇷", name: "브라질", capital: "브라질리아", tier: 1, landmark: "rio", landmarkLabel: "✨ 그리스도상 등장!" },
+      { flag: "🇩🇪", name: "독일", capital: "베를린", tier: 1, landmark: "berlin", landmarkLabel: "🏛️ 브란덴부르크 문 등장!" },
+      { flag: "🇨🇳", name: "중국", capital: "베이징", tier: 1, landmark: "beijing", landmarkLabel: "🏮 천단공원 등장!" },
+      { flag: "🇹🇭", name: "태국", capital: "방콕", tier: 1, landmark: "bangkok", landmarkLabel: "🛕 황금 불탑 등장!" },
+      // Tier 2 & 3 (Additional countries -> Golden Trophy Arch)
+      { flag: "🇪🇸", name: "스페인", capital: "마드리드", tier: 2, landmark: "trophy", landmarkLabel: "🏆 황금 기념 아치 등장!" },
+      { flag: "🇨🇦", name: "캐나다", capital: "오타와", tier: 2, landmark: "trophy", landmarkLabel: "🏆 황금 기념 아치 등장!" },
+      { flag: "🇳🇱", name: "네덜란드", capital: "암스테르담", tier: 2, landmark: "trophy", landmarkLabel: "🏆 황금 기념 아치 등장!" },
+      { flag: "🇨🇭", name: "스위스", capital: "베른", tier: 2, landmark: "trophy", landmarkLabel: "🏆 황금 기념 아치 등장!" },
+      { flag: "🇬🇷", name: "그리스", capital: "아테네", tier: 2, landmark: "trophy", landmarkLabel: "🏆 황금 기념 아치 등장!" },
+      { flag: "🇵🇹", name: "포르투갈", capital: "리스본", tier: 2, landmark: "trophy", landmarkLabel: "🏆 황금 기념 아치 등장!" },
+      { flag: "🇸🇪", name: "스웨덴", capital: "스톡홀름", tier: 2, landmark: "trophy", landmarkLabel: "🏆 황금 기념 아치 등장!" },
+      { flag: "🇨🇿", name: "체코", capital: "프라하", tier: 2, landmark: "trophy", landmarkLabel: "🏆 황금 기념 아치 등장!" },
+      { flag: "🇻🇳", name: "베트남", capital: "하노이", tier: 2, landmark: "trophy", landmarkLabel: "🏆 황금 기념 아치 등장!" },
+      { flag: "🇹🇷", name: "튀르키예", capital: "앙카라", tier: 2, landmark: "trophy", landmarkLabel: "🏆 황금 기념 아치 등장!" },
+      { flag: "🇮🇳", name: "인도", capital: "뉴델리", tier: 2, landmark: "trophy", landmarkLabel: "🏆 황금 기념 아치 등장!" },
+      { flag: "🇲🇽", name: "멕시코", capital: "멕시코시티", tier: 2, landmark: "trophy", landmarkLabel: "🏆 황금 기념 아치 등장!" },
+      { flag: "🇳🇿", name: "뉴질랜드", capital: "웰링턴", tier: 3, landmark: "trophy", landmarkLabel: "🏆 황금 기념 아치 등장!" },
+      { flag: "🇦🇷", name: "아르헨티나", capital: "부에노스아이레스", tier: 3, landmark: "trophy", landmarkLabel: "🏆 황금 기념 아치 등장!" },
+      { flag: "🇮🇸", name: "아이슬란드", capital: "레이캬비크", tier: 3, landmark: "trophy", landmarkLabel: "🏆 황금 기념 아치 등장!" },
+      { flag: "🇵🇪", name: "페루", capital: "리마", tier: 3, landmark: "trophy", landmarkLabel: "🏆 황금 기념 아치 등장!" },
+      { flag: "🇲🇦", name: "모로코", capital: "라바트", tier: 3, landmark: "trophy", landmarkLabel: "🏆 황금 기념 아치 등장!" },
+      { flag: "🇰🇪", name: "케냐", capital: "나이로비", tier: 3, landmark: "trophy", landmarkLabel: "🏆 황금 기념 아치 등장!" }
+    ];
+
+    const MODES = {
+      easy: { label: "쉬움", timePerQ: 10, totalQ: 10, lives: 3, tiers: [1] },
+      normal: { label: "보통", timePerQ: 7, totalQ: 12, lives: 3, tiers: [1, 2] },
+      speed: { label: "스피드", timePerQ: 5, totalQ: 15, lives: 3, tiers: [1, 2, 3] }
+    };
+    const BEST_KEY = "pingpingbear_3d_capital_best_v1";
+
+    /* =====================================================================
+       2. SOUND EFFECTS (Web Audio API)
+       ===================================================================== */
+    let soundEnabled = true;
+    let audioCtx = null;
+
+    function ensureAudio() {
+      if (!soundEnabled) return null;
+      try {
+        if (!audioCtx) {
+          const Ctx = window.AudioContext || window.webkitAudioContext;
+          if (Ctx) audioCtx = new Ctx();
+        }
+        if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+        return audioCtx;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function playTone(freq, offset, dur, type = "triangle", vol = 0.12) {
+      const ctx = ensureAudio();
+      if (!ctx) return;
+      try {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, ctx.currentTime + offset);
+        gain.gain.setValueAtTime(0.001, ctx.currentTime + offset);
+        gain.gain.exponentialRampToValueAtTime(vol, ctx.currentTime + offset + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + offset + dur);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(ctx.currentTime + offset);
+        osc.stop(ctx.currentTime + offset + dur + 0.02);
+      } catch (e) {}
+    }
+
+    function playCorrectSound(combo) {
+      const boost = Math.min(combo, 6) * 26;
+      playTone(660 + boost, 0, 0.14, "triangle", 0.13);
+      playTone(880 + boost, 0.08, 0.16, "triangle", 0.14);
+      playTone(1174 + boost, 0.16, 0.28, "sine", 0.12);
+    }
+
+    function playWrongSound() {
+      playTone(290, 0, 0.14, "sine", 0.13);
+      playTone(205, 0.11, 0.24, "triangle", 0.12);
+    }
+
+    function playClickSound() {
+      playTone(540, 0, 0.06, "sine", 0.08);
+    }
+
+    function playFanfare() {
+      [523, 659, 784, 1046].forEach((n, i) => playTone(n, i * 0.09, 0.26, "triangle", 0.13));
+    }
+
+    /* =====================================================================
+       3. THREE.JS LOW-POLY 3D WORLD
+       ===================================================================== */
+    let scene, camera, renderer, clock;
+    let islandGroup, bearGroup, bearHead, bearArmL, bearArmR, bearWings, bearState = "idle", bearStateTimer = 0;
+    let landmarkRoot = null, landmarkPopProgress = 0, landmarkTargetScale = 0;
+    let clouds = [], stars = [], particles3D = [];
+    let cameraOrbitAngle = 0, cameraShowcase = false;
+    let webglOk = false;
+
+    const camTargetBase = new THREE.Vector3(0, 1.35, 0);
+    const camPosDesired = new THREE.Vector3(0, 4.4, 8.6);
+    const camLookCurrent = new THREE.Vector3(0, 1.3, 0);
+
+    function mat(color, flat = true, roughness = 0.72, metalness = 0.05) {
+      return new THREE.MeshStandardMaterial({
+        color,
+        flatShading: flat,
+        roughness,
+        metalness
+      });
+    }
+
+    function addShadow(mesh) {
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      return mesh;
+    }
+
+    function init3D() {
+      try {
+        const container = document.getElementById("canvas-container");
+        scene = new THREE.Scene();
+        scene.fog = new THREE.FogExp2(0xffeef6, 0.022);
+
+        camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 100);
+        camera.position.set(0, 4.4, 8.6);
+
+        renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.outputEncoding = THREE.sRGBEncoding;
+        container.appendChild(renderer.domElement);
+
+        clock = new THREE.Clock();
+
+        // Lights: Hemisphere + Shadow Directional + Cute Pink PointLight
+        const hemi = new THREE.HemisphereLight(0xfff5fa, 0xb8f0d8, 0.95);
+        scene.add(hemi);
+
+        const dir = new THREE.DirectionalLight(0xfff8ee, 1.05);
+        dir.position.set(7, 12, 8);
+        dir.castShadow = true;
+        dir.shadow.mapSize.width = 1024;
+        dir.shadow.mapSize.height = 1024;
+        dir.shadow.camera.near = 2;
+        dir.shadow.camera.far = 30;
+        const d = 8;
+        dir.shadow.camera.left = -d;
+        dir.shadow.camera.right = d;
+        dir.shadow.camera.top = d;
+        dir.shadow.camera.bottom = -d;
+        dir.shadow.bias = -0.0005;
+        scene.add(dir);
+
+        const pinkPoint = new THREE.PointLight(0xff8ec0, 0.6, 18);
+        pinkPoint.position.set(-4, 5, 4);
+        scene.add(pinkPoint);
+
+        buildIsland();
+        buildBear();
+        buildCloudsAndStars();
+
+        webglOk = true;
+        window.addEventListener("resize", onResize3D);
+      } catch (err) {
+        console.warn("3D init fallback:", err);
+        webglOk = false;
+      }
+    }
+
+    function onResize3D() {
+      if (!webglOk) return;
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    }
+
+    function buildIsland() {
+      islandGroup = new THREE.Group();
+
+      // Grass top disc
+      const grass = addShadow(new THREE.Mesh(
+        new THREE.CylinderGeometry(4.2, 4.0, 0.55, 14),
+        mat(0x98e6be)
+      ));
+      grass.position.y = -0.28;
+      islandGroup.add(grass);
+
+      // Soil underside cone
+      const dirt = addShadow(new THREE.Mesh(
+        new THREE.ConeGeometry(3.95, 2.8, 12),
+        mat(0xe6b89c)
+      ));
+      dirt.rotation.x = Math.PI;
+      dirt.position.y = -1.95;
+      islandGroup.add(dirt);
+
+      // Center pedestal for landmarks
+      const pedestal = addShadow(new THREE.Mesh(
+        new THREE.CylinderGeometry(1.55, 1.75, 0.34, 12),
+        mat(0xfff5f8)
+      ));
+      pedestal.position.set(0.65, 0.17, -0.45);
+      islandGroup.add(pedestal);
+
+      const pedestalRing = addShadow(new THREE.Mesh(
+        new THREE.CylinderGeometry(1.38, 1.42, 0.12, 12),
+        mat(0xffc2da)
+      ));
+      pedestalRing.position.set(0.65, 0.38, -0.45);
+      islandGroup.add(pedestalRing);
+
+      // Cute pastel trees
+      const treePositions = [
+        [-2.8, 0, -1.6, 0xffa6cb],
+        [-2.2, 0, 1.8, 0xffe082],
+        [2.9, 0, -1.7, 0xffb3d4],
+        [2.7, 0, 1.6, 0x7ee2b8]
+      ];
+      treePositions.forEach(([x, y, z, leafColor]) => {
+        const tree = new THREE.Group();
+        const trunk = addShadow(new THREE.Mesh(
+          new THREE.CylinderGeometry(0.14, 0.2, 0.8, 6),
+          mat(0xc9967a)
+        ));
+        trunk.position.y = 0.4;
+        tree.add(trunk);
+
+        const crown = addShadow(new THREE.Mesh(
+          new THREE.DodecahedronGeometry(0.65, 0),
+          mat(leafColor)
+        ));
+        crown.position.y = 1.1;
+        tree.add(crown);
+
+        tree.position.set(x, y, z);
+        islandGroup.add(tree);
+      });
+
+      // Tiny pastel flowers
+      const flowerColors = [0xff6aa8, 0xffe066, 0xffffff, 0xc4b5fd];
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2;
+        const r = 2.6 + Math.random() * 1.1;
+        const fl = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.13, 0),
+          mat(flowerColors[i % flowerColors.length])
+        );
+        fl.position.set(Math.cos(a) * r, 0.1, Math.sin(a) * r);
+        islandGroup.add(fl);
+      }
+
+      scene.add(islandGroup);
+    }
+
+    function buildBear() {
+      bearGroup = new THREE.Group();
+
+      // Body
+      const body = addShadow(new THREE.Mesh(
+        new THREE.SphereGeometry(0.55, 10, 8),
+        mat(0xff9cc7)
+      ));
+      body.scale.set(1, 0.95, 0.9);
+      body.position.y = 0.65;
+      bearGroup.add(body);
+
+      // Belly patch
+      const belly = addShadow(new THREE.Mesh(
+        new THREE.SphereGeometry(0.36, 8, 8),
+        mat(0xfff0f6)
+      ));
+      belly.scale.set(1, 0.95, 0.5);
+      belly.position.set(0, 0.63, 0.35);
+      bearGroup.add(belly);
+
+      // Feet
+      [-0.25, 0.25].forEach((x) => {
+        const foot = addShadow(new THREE.Mesh(
+          new THREE.SphereGeometry(0.2, 8, 6),
+          mat(0xff7cb4)
+        ));
+        foot.scale.set(1, 0.65, 1.25);
+        foot.position.set(x, 0.14, 0.12);
+        bearGroup.add(foot);
+      });
+
+      // Arms
+      bearArmL = addShadow(new THREE.Mesh(new THREE.SphereGeometry(0.17, 8, 6), mat(0xff8ec0)));
+      bearArmL.scale.set(0.85, 1.3, 0.85);
+      bearArmL.position.set(-0.56, 0.72, 0.05);
+      bearArmL.rotation.z = 0.45;
+      bearGroup.add(bearArmL);
+
+      bearArmR = bearArmL.clone();
+      bearArmR.position.x = 0.56;
+      bearArmR.rotation.z = -0.45;
+      bearGroup.add(bearArmR);
+
+      // Cute tiny fairy wings on back
+      bearWings = new THREE.Group();
+      const wingMat = mat(0xffffff, true, 0.4);
+      [-1, 1].forEach((side) => {
+        const wing = new THREE.Mesh(new THREE.OctahedronGeometry(0.26, 0), wingMat);
+        wing.scale.set(1.2, 0.85, 0.25);
+        wing.position.set(side * 0.34, 0.86, -0.48);
+        wing.rotation.z = side * -0.4;
+        bearWings.add(wing);
+      });
+      bearGroup.add(bearWings);
+
+      // Head group
+      bearHead = new THREE.Group();
+      bearHead.position.y = 1.48;
+
+      const head = addShadow(new THREE.Mesh(
+        new THREE.SphereGeometry(0.66, 12, 10),
+        mat(0xffb5d5)
+      ));
+      head.scale.set(1.08, 0.94, 0.96);
+      bearHead.add(head);
+
+      // Round Bear Ears + inner pink
+      [-0.48, 0.48].forEach((x) => {
+        const ear = addShadow(new THREE.Mesh(new THREE.SphereGeometry(0.26, 8, 8), mat(0xffa3cb)));
+        ear.position.set(x, 0.5, 0);
+        bearHead.add(ear);
+
+        const inner = new THREE.Mesh(new THREE.SphereGeometry(0.15, 8, 6), mat(0xff6aa8));
+        inner.scale.set(1, 1, 0.4);
+        inner.position.set(x, 0.5, 0.19);
+        bearHead.add(inner);
+      });
+
+      // Top Ribbon Bow (Hachuping vibe)
+      const bow = new THREE.Group();
+      bow.position.set(0, 0.62, 0.12);
+      const bowL = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.28, 5), mat(0xff4794));
+      bowL.rotation.z = Math.PI / 2;
+      bowL.position.x = -0.15;
+      const bowR = bowL.clone();
+      bowR.rotation.z = -Math.PI / 2;
+      bowR.position.x = 0.15;
+      const bowC = new THREE.Mesh(new THREE.OctahedronGeometry(0.1, 0), mat(0xffd6e8));
+      bow.add(bowL, bowR, bowC);
+      bearHead.add(bow);
+
+      // Muzzle
+      const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 6), mat(0xfff5f9));
+      muzzle.scale.set(1.2, 0.85, 0.55);
+      muzzle.position.set(0, -0.12, 0.55);
+      bearHead.add(muzzle);
+
+      // Heart-like pink nose
+      const nose = new THREE.Mesh(new THREE.OctahedronGeometry(0.08, 0), mat(0xff4794));
+      nose.position.set(0, -0.05, 0.68);
+      bearHead.add(nose);
+
+      // Sparkling big eyes
+      [-0.25, 0.25].forEach((x) => {
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 8), mat(0x3a1c2e, false, 0.2));
+        eye.position.set(x, 0.08, 0.56);
+        bearHead.add(eye);
+
+        const glint = new THREE.Mesh(new THREE.SphereGeometry(0.045, 6, 6), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+        glint.position.set(x - 0.03, 0.12, 0.66);
+        bearHead.add(glint);
+
+        // Rosy Cheek
+        const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6), mat(0xff6aa8));
+        cheek.scale.set(1.2, 0.7, 0.35);
+        cheek.position.set(x * 1.68, -0.1, 0.52);
+        bearHead.add(cheek);
+      });
+
+      bearGroup.add(bearHead);
+      bearGroup.position.set(-1.35, 0, 0.75);
+      bearGroup.rotation.y = 0.48;
+      scene.add(bearGroup);
+    }
+
+    function buildCloudsAndStars() {
+      const cloudPositions = [
+        [-6, 4.5, -5], [6.5, 5.2, -6], [-5.2, 2.8, 3], [5.8, 3.3, 1.5], [0, 6.2, -8]
+      ];
+      cloudPositions.forEach(([x, y, z]) => {
+        const c = new THREE.Group();
+        [[-0.5, 0, 0, 0.55], [0, 0.25, 0, 0.75], [0.55, 0, 0, 0.5]].forEach(([px, py, pz, r]) => {
+          const puff = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 0), mat(0xffffff, true, 0.9));
+          puff.position.set(px, py, pz);
+          c.add(puff);
+        });
+        c.position.set(x, y, z);
+        c.userData = { baseY: y, phase: Math.random() * Math.PI * 2, speed: 0.5 + Math.random() * 0.4 };
+        clouds.push(c);
+        scene.add(c);
+      });
+
+      // Tiny floating stars
+      const starColors = [0xffe066, 0xff94c2, 0x98e6be, 0xffffff];
+      for (let i = 0; i < 18; i++) {
+        const s = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.14 + Math.random() * 0.1, 0),
+          new THREE.MeshBasicMaterial({ color: starColors[i % starColors.length] })
+        );
+        const angle = (i / 18) * Math.PI * 2;
+        const rad = 5 + Math.random() * 3.5;
+        s.position.set(Math.cos(angle) * rad, 1 + Math.random() * 4.5, Math.sin(angle) * rad - 1);
+        s.userData = { baseY: s.position.y, phase: Math.random() * Math.PI * 2 };
+        stars.push(s);
+        scene.add(s);
+      }
+    }
+
+    /* =====================================================================
+       4. DEDICATED LOW-POLY 3D LANDMARKS (12+ models)
+       ===================================================================== */
+    function createLandmarkMesh(type) {
+      const g = new THREE.Group();
+
+      if (type === "seoul") {
+        // Namsan Seoul Tower
+        const base = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.5, 0.25, 8), mat(0xe2e8f0)));
+        base.position.y = 0.12;
+        const shaft = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.18, 2.2, 8), mat(0xffffff)));
+        shaft.position.y = 1.2;
+        const deck = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.3, 0.42, 10), mat(0xff7aa8)));
+        deck.position.y = 2.15;
+        const tip = addShadow(new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.9, 6), mat(0x94a3b8)));
+        tip.position.y = 2.8;
+        g.add(base, shaft, deck, tip);
+      } else if (type === "tokyo") {
+        // Tokyo Tower
+        const leg = addShadow(new THREE.Mesh(new THREE.ConeGeometry(0.7, 2.9, 4), mat(0xff5a5f)));
+        leg.position.y = 1.45;
+        const band = addShadow(new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.36, 0.72), mat(0xffffff)));
+        band.position.y = 1.2;
+        const deck2 = addShadow(new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.25, 0.4), mat(0xffffff)));
+        deck2.position.y = 2.05;
+        g.add(leg, band, deck2);
+      } else if (type === "paris") {
+        // Eiffel Tower
+        const base = addShadow(new THREE.Mesh(new THREE.ConeGeometry(0.72, 1.5, 4), mat(0xd4a373)));
+        base.position.y = 0.75;
+        const mid = addShadow(new THREE.Mesh(new THREE.ConeGeometry(0.4, 1.6, 4), mat(0xe0b084)));
+        mid.position.y = 1.9;
+        const deck = addShadow(new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.14, 0.72), mat(0xbc8a5f)));
+        deck.position.y = 1.2;
+        const spire = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.06, 0.8, 5), mat(0xa97850)));
+        spire.position.y = 2.85;
+        g.add(base, mid, deck, spire);
+      } else if (type === "london") {
+        // Big Ben
+        const tower = addShadow(new THREE.Mesh(new THREE.BoxGeometry(0.68, 2.2, 0.68), mat(0xe6ccb2)));
+        tower.position.y = 1.1;
+        const clockFace = addShadow(new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.56, 0.76), mat(0xfffbeb)));
+        clockFace.position.y = 1.95;
+        const roof = addShadow(new THREE.Mesh(new THREE.ConeGeometry(0.55, 0.95, 4), mat(0x475569)));
+        roof.rotation.y = Math.PI / 4;
+        roof.position.y = 2.7;
+        g.add(tower, clockFace, roof);
+      } else if (type === "rome") {
+        // Colosseum
+        const outer = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.95, 0.95, 14, 1, false), mat(0xead2ac)));
+        outer.position.y = 0.48;
+        const inner = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.66, 0.66, 1.0, 12), mat(0xc7a882)));
+        inner.position.y = 0.5;
+        const ring = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.0, 0.16, 14), mat(0xdcb98a)));
+        ring.position.y = 0.88;
+        g.add(outer, inner, ring);
+      } else if (type === "washington") {
+        // Washington Monument
+        const obelisk = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.42, 2.6, 4), mat(0xf8fafc)));
+        obelisk.rotation.y = Math.PI / 4;
+        obelisk.position.y = 1.3;
+        const cap = addShadow(new THREE.Mesh(new THREE.ConeGeometry(0.31, 0.5, 4), mat(0xe2e8f0)));
+        cap.rotation.y = Math.PI / 4;
+        cap.position.y = 2.85;
+        g.add(obelisk, cap);
+      } else if (type === "cairo") {
+        // Great Pyramids
+        const p1 = addShadow(new THREE.Mesh(new THREE.ConeGeometry(0.95, 1.5, 4), mat(0xf4c95d)));
+        p1.position.set(-0.22, 0.75, 0);
+        const p2 = addShadow(new THREE.Mesh(new THREE.ConeGeometry(0.58, 0.95, 4), mat(0xebb642)));
+        p2.position.set(0.55, 0.48, 0.32);
+        g.add(p1, p2);
+      } else if (type === "sydney") {
+        // Opera House
+        const base = addShadow(new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.25, 1.15), mat(0xcbd5e1)));
+        base.position.y = 0.12;
+        g.add(base);
+        [-0.5, 0, 0.5].forEach((x, idx) => {
+          const shell = addShadow(new THREE.Mesh(new THREE.ConeGeometry(0.45 + (idx === 1 ? 0.1 : 0), 1.05 + (idx === 1 ? 0.3 : 0), 4), mat(0xffffff)));
+          shell.scale.set(0.9, 1, 1.35);
+          shell.rotation.z = -0.32;
+          shell.position.set(x, 0.65, 0);
+          g.add(shell);
+        });
+      } else if (type === "rio") {
+        // Christ the Redeemer (Stylized low-poly statue on pedestal)
+        const ped = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.58, 0.9, 6), mat(0xd6d3d1)));
+        ped.position.y = 0.45;
+        const body = addShadow(new THREE.Mesh(new THREE.ConeGeometry(0.28, 1.5, 6), mat(0xf8fafc)));
+        body.position.y = 1.6;
+        const arms = addShadow(new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.18, 0.2), mat(0xf8fafc)));
+        arms.position.y = 1.98;
+        const head = addShadow(new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 6), mat(0xf8fafc)));
+        head.position.y = 2.4;
+        g.add(ped, body, arms, head);
+      } else if (type === "berlin") {
+        // Brandenburg Gate
+        const top = addShadow(new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.35, 0.55), mat(0xe6ccb2)));
+        top.position.y = 1.38;
+        [-0.7, -0.24, 0.24, 0.7].forEach((x) => {
+          const col = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 1.25, 6), mat(0xf3e5d0)));
+          col.position.set(x, 0.62, 0);
+          g.add(col);
+        });
+        const crown = addShadow(new THREE.Mesh(new THREE.OctahedronGeometry(0.26, 0), mat(0xfbbf24)));
+        crown.position.y = 1.78;
+        g.add(top, crown);
+      } else if (type === "beijing") {
+        // Temple of Heaven
+        const base = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.05, 0.32, 12), mat(0xf8fafc)));
+        base.position.y = 0.16;
+        const wall = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 0.75, 10), mat(0xef4444)));
+        wall.position.y = 0.68;
+        const r1 = addShadow(new THREE.Mesh(new THREE.ConeGeometry(0.95, 0.55, 10), mat(0x2563eb)));
+        r1.position.y = 1.2;
+        const r2 = addShadow(new THREE.Mesh(new THREE.ConeGeometry(0.68, 0.55, 10), mat(0x1d4ed8)));
+        r2.position.y = 1.62;
+        const top = addShadow(new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), mat(0xfbbf24)));
+        top.position.y = 1.98;
+        g.add(base, wall, r1, r2, top);
+      } else if (type === "bangkok") {
+        // Golden Pagoda
+        const b1 = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.9, 0.45, 8), mat(0xf59e0b)));
+        b1.position.y = 0.22;
+        const b2 = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.68, 0.6, 8), mat(0xfbbf24)));
+        b2.position.y = 0.74;
+        const spire = addShadow(new THREE.Mesh(new THREE.ConeGeometry(0.45, 1.6, 8), mat(0xfde047)));
+        spire.position.y = 1.82;
+        g.add(b1, b2, spire);
+      } else {
+        // Golden Trophy Arch (Default for additional countries)
+        const base = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.78, 0.35, 8), mat(0xf59e0b)));
+        base.position.y = 0.18;
+        const cup = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.32, 0.85, 8), mat(0xfbbf24)));
+        cup.position.y = 0.9;
+        const star = addShadow(new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), mat(0xff6aa8)));
+        star.position.y = 1.75;
+        g.add(base, cup, star);
+      }
+
+      return g;
+    }
+
+    function showLandmark3D(type) {
+      if (!webglOk) return;
+      if (landmarkRoot) {
+        islandGroup.remove(landmarkRoot);
+        landmarkRoot = null;
+      }
+      landmarkRoot = createLandmarkMesh(type);
+      landmarkRoot.position.set(0.65, 0.42, -0.45);
+      landmarkRoot.scale.set(0.01, 0.01, 0.01);
+      islandGroup.add(landmarkRoot);
+      landmarkPopProgress = 0;
+      landmarkTargetScale = 1;
+      spawn3DBurst(0.65, 1.8, -0.45, 18);
+    }
+
+    function clearLandmark3D() {
+      if (!webglOk || !landmarkRoot) return;
+      landmarkTargetScale = 0;
+    }
+
+    function spawn3DBurst(x, y, z, count = 16) {
+      if (!webglOk) return;
+      const colors = [0xff6aa8, 0xffe066, 0x34d399, 0xffffff, 0xc4b5fd];
+      for (let i = 0; i < count; i++) {
+        const mesh = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.14 + Math.random() * 0.08, 0),
+          new THREE.MeshBasicMaterial({ color: colors[i % colors.length] })
+        );
+        mesh.position.set(x, y, z);
+        const angle = (Math.PI * 2 * i) / count + Math.random() * 0.4;
+        const spd = 1.8 + Math.random() * 2.5;
+        mesh.userData = {
+          vx: Math.cos(angle) * spd,
+          vy: 2.5 + Math.random() * 2.8,
+          vz: Math.sin(angle) * spd,
+          life: 0,
+          maxLife: 0.9 + Math.random() * 0.4
+        };
+        particles3D.push(mesh);
+        scene.add(mesh);
+      }
+    }
+
+    function animate3D() {
+      requestAnimationFrame(animate3D);
+      if (!webglOk) return;
+
+      const dt = Math.min(clock.getDelta(), 0.05);
+      const t = clock.elapsedTime;
+
+      // Floating clouds & twinkling stars
+      clouds.forEach((c) => {
+        c.position.y = c.userData.baseY + Math.sin(t * c.userData.speed + c.userData.phase) * 0.28;
+      });
+      stars.forEach((s) => {
+        s.rotation.y += dt * 1.4;
+        s.position.y = s.userData.baseY + Math.sin(t * 2 + s.userData.phase) * 0.18;
+      });
+
+      // Bear animations
+      if (bearStateTimer > 0) {
+        bearStateTimer -= dt;
+        if (bearStateTimer <= 0) bearState = "idle";
+      }
+
+      if (bearState === "happy") {
+        bearGroup.position.y = Math.abs(Math.sin(t * 14)) * 0.95;
+        bearGroup.rotation.y += dt * 6.5;
+        bearArmL.rotation.z = 2.2;
+        bearArmR.rotation.z = -2.2;
+        bearHead.rotation.z = Math.sin(t * 16) * 0.12;
+      } else if (bearState === "sad") {
+        bearGroup.position.y = Math.max(0, bearGroup.position.y - dt * 2) * 0.9;
+        bearGroup.rotation.y = 0.48 + Math.sin(t * 22) * 0.25;
+        bearArmL.rotation.z = 0.2;
+        bearArmR.rotation.z = -0.2;
+        bearHead.rotation.x = 0.22;
+      } else {
+        bearGroup.position.y = Math.sin(t * 2.6) * 0.06;
+        bearGroup.rotation.y += (0.48 - bearGroup.rotation.y) * dt * 6;
+        bearArmL.rotation.z = 0.45 + Math.sin(t * 2.6) * 0.1;
+        bearArmR.rotation.z = -0.45 - Math.sin(t * 2.6) * 0.1;
+        bearHead.rotation.x *= 0.85;
+        bearHead.rotation.z = Math.sin(t * 2.2) * 0.05;
+      }
+      bearWings.rotation.z = Math.sin(t * 6) * 0.08;
+
+      // Landmark pop-up bounce animation
+      if (landmarkRoot) {
+        if (landmarkTargetScale === 1 && landmarkPopProgress < 1) {
+          landmarkPopProgress = Math.min(1, landmarkPopProgress + dt * 2.8);
+          // Overshoot elastic-ish curve
+          const p = landmarkPopProgress;
+          const s = p < 0.7 ? (p / 0.7) * 1.15 : 1.15 - ((p - 0.7) / 0.3) * 0.15;
+          landmarkRoot.scale.set(s, s, s);
+          landmarkRoot.rotation.y = (1 - p) * Math.PI * 1.2;
+        } else if (landmarkTargetScale === 0) {
+          const ns = Math.max(0.01, landmarkRoot.scale.x - dt * 4.5);
+          landmarkRoot.scale.set(ns, ns, ns);
+          if (ns <= 0.02) {
+            islandGroup.remove(landmarkRoot);
+            landmarkRoot = null;
+          }
+        } else {
+          landmarkRoot.rotation.y += dt * 0.45;
+        }
+      }
+
+      // 3D Particle burst update
+      for (let i = particles3D.length - 1; i >= 0; i--) {
+        const p = particles3D[i];
+        p.userData.life += dt;
+        p.position.x += p.userData.vx * dt;
+        p.position.y += p.userData.vy * dt;
+        p.position.z += p.userData.vz * dt;
+        p.userData.vy -= 7.2 * dt;
+        p.rotation.x += dt * 5;
+        p.rotation.y += dt * 5;
+        const remain = 1 - p.userData.life / p.userData.maxLife;
+        const sc = Math.max(0.01, remain);
+        p.scale.set(sc, sc, sc);
+        if (remain <= 0) {
+          scene.remove(p);
+          particles3D.splice(i, 1);
+        }
+      }
+
+      // Smooth 3rd-person camera (zooms in & gently orbits on showcase)
+      if (cameraShowcase) {
+        cameraOrbitAngle += dt * 0.65;
+        camPosDesired.set(
+          Math.sin(cameraOrbitAngle) * 6.2,
+          3.2,
+          Math.cos(cameraOrbitAngle) * 6.2
+        );
+        camTargetBase.set(0.25, 1.35, -0.2);
+      } else {
+        cameraOrbitAngle = Math.sin(t * 0.35) * 0.16;
+        camPosDesired.set(
+          Math.sin(cameraOrbitAngle) * 8.6,
+          4.4,
+          Math.cos(cameraOrbitAngle) * 8.6
+        );
+        camTargetBase.set(0, 1.25, 0);
+      }
+      camera.position.lerp(camPosDesired, dt * 3.5);
+      camLookCurrent.lerp(camTargetBase, dt * 4.0);
+      camera.lookAt(camLookCurrent);
+
+      renderer.render(scene, camera);
+    }
+
+    /* =====================================================================
+       5. GAME LOGIC & UI
+       ===================================================================== */
+    const screens = {
+      start: document.getElementById("start-screen"),
+      quiz: document.getElementById("quiz-screen"),
+      result: document.getElementById("result-screen")
+    };
+    const el = {
+      bestStart: document.getElementById("best-score-start"),
+      timerFill: document.getElementById("timer-fill"),
+      hearts: document.getElementById("hearts"),
+      scorePill: document.getElementById("score-pill"),
+      qCounter: document.getElementById("q-counter"),
+      timePill: document.getElementById("time-pill"),
+      flagDisplay: document.getElementById("flag-display"),
+      countryName: document.getElementById("country-name"),
+      comboBadge: document.getElementById("combo-badge"),
+      questionCard: document.getElementById("question-card"),
+      optionsGrid: document.getElementById("options-grid"),
+      landmarkBadge: document.getElementById("landmark-badge"),
+      rankBadge: document.getElementById("rank-badge"),
+      finalScore: document.getElementById("final-score"),
+      newRecordBadge: document.getElementById("new-record-badge"),
+      statAccuracy: document.getElementById("stat-accuracy"),
+      statCorrect: document.getElementById("stat-correct"),
+      statCombo: document.getElementById("stat-combo")
+    };
+
+    let selectedMode = "easy";
+    let state = {
+      deck: [],
+      index: 0,
+      score: 0,
+      lives: 3,
+      combo: 0,
+      maxCombo: 0,
+      correctCount: 0,
+      answeredCount: 0,
+      locked: false,
+      timeLeft: 10,
+      maxTime: 10,
+      timerId: null
+    };
+
+    function getBestScore() {
+      try { return Number(localStorage.getItem(BEST_KEY)) || 0; } catch (e) { return 0; }
+    }
+    function saveBestScore(v) {
+      try { localStorage.setItem(BEST_KEY, String(v)); } catch (e) {}
+    }
+    el.bestStart.textContent = getBestScore().toLocaleString();
+
+    function showScreen(name) {
+      Object.values(screens).forEach((s) => s.classList.remove("active"));
+      screens[name].classList.add("active");
+    }
+
+    function shuffle(arr) {
+      const copy = [...arr];
+      for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+      }
+      return copy;
+    }
+
+    function triggerFlash(type) {
+      const f = document.getElementById("flash-overlay");
+      f.className = "";
+      void f.offsetWidth;
+      f.className = type;
+    }
+
+    function spawnFloatingScore(text, targetEl) {
+      const rect = targetEl ? targetEl.getBoundingClientRect() : { left: window.innerWidth / 2, top: window.innerHeight / 2, width: 0 };
+      const pop = document.createElement("div");
+      pop.className = "score-popup";
+      pop.textContent = text;
+      pop.style.left = rect.left + rect.width / 2 + "px";
+      pop.style.top = rect.top + "px";
+      document.body.appendChild(pop);
+      setTimeout(() => pop.remove(), 920);
+    }
+
+    function updateHUD() {
+      el.scorePill.textContent = `⭐ ${state.score.toLocaleString()}`;
+      const total = MODES[selectedMode].lives;
+      let h = "";
+      for (let i = 0; i < total; i++) {
+        h += `<span style="opacity:${i >= state.lives ? 0.25 : 1};filter:${i >= state.lives ? "grayscale(1)" : "none"}">💖</span>`;
+      }
+      el.hearts.innerHTML = h;
+
+      if (state.combo >= 2) {
+        el.comboBadge.classList.remove("hidden");
+        el.comboBadge.textContent = `🔥 ${state.combo}콤보! (+${Math.min(state.combo * 20, 120)})`;
+      } else {
+        el.comboBadge.classList.add("hidden");
+      }
+    }
+
+    function clearTimer() {
+      if (state.timerId) {
+        clearInterval(state.timerId);
+        state.timerId = null;
+      }
+    }
+
+    function startTimer() {
+      clearTimer();
+      const startTime = Date.now();
+      const durationMs = state.maxTime * 1000;
+      state.timeLeft = state.maxTime;
+      updateTimerUI(1);
+
+      state.timerId = setInterval(() => {
+        const remainMs = Math.max(0, durationMs - (Date.now() - startTime));
+        state.timeLeft = remainMs / 1000;
+        updateTimerUI(remainMs / durationMs);
+        if (remainMs <= 0) {
+          clearTimer();
+          handleTimeout();
+        }
+      }, 60);
+    }
+
+    function updateTimerUI(ratio) {
+      el.timerFill.style.width = `${Math.max(0, Math.min(100, ratio * 100))}%`;
+      el.timePill.textContent = `⏱ ${state.timeLeft.toFixed(1)}`;
+      el.timerFill.classList.remove("warn", "danger");
+      if (state.timeLeft <= 3.0) {
+        el.timerFill.classList.add("danger");
+      } else if (ratio < 0.55) {
+        el.timerFill.classList.add("warn");
+      }
+    }
+
+    function startGame() {
+      playClickSound();
+      const cfg = MODES[selectedMode];
+      const pool = COUNTRIES.filter((c) => cfg.tiers.includes(c.tier));
+      const shuffled = shuffle(pool);
+      state = {
+        deck: shuffled.slice(0, Math.min(cfg.totalQ, shuffled.length)),
+        index: 0,
+        score: 0,
+        lives: cfg.lives,
+        combo: 0,
+        maxCombo: 0,
+        correctCount: 0,
+        answeredCount: 0,
+        locked: false,
+        timeLeft: cfg.timePerQ,
+        maxTime: cfg.timePerQ,
+        timerId: null
+      };
+      cameraShowcase = false;
+      clearLandmark3D();
+      showScreen("quiz");
+      updateHUD();
+      loadQuestion();
+    }
+
+    function buildOptions(correctCountry) {
+      const others = shuffle(COUNTRIES.filter((c) => c.capital !== correctCountry.capital));
+      const picks = [];
+      for (const item of others) {
+        if (!picks.includes(item.capital)) picks.push(item.capital);
+        if (picks.length === 3) break;
+      }
+      return shuffle([correctCountry.capital, ...picks]);
+    }
+
+    function loadQuestion() {
+      if (state.index >= state.deck.length || state.lives <= 0) {
+        endGame();
+        return;
+      }
+      state.locked = false;
+      cameraShowcase = false;
+      el.landmarkBadge.className = "hide glass rounded-full px-4 py-1.5 text-xs sm:text-sm font-black text-pink-600 shadow-lg";
+
+      const current = state.deck[state.index];
+      el.qCounter.textContent = `${state.index + 1} / ${state.deck.length}`;
+      el.flagDisplay.textContent = current.flag;
+      el.countryName.textContent = current.name;
+
+      const options = buildOptions(current);
+      el.optionsGrid.innerHTML = "";
+      options.forEach((cap) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "option-btn rounded-2xl py-3.5 px-2 text-base sm:text-lg font-black text-[#4a2e3d]";
+        btn.textContent = cap;
+        btn.addEventListener("click", () => handleAnswer(btn, cap, current));
+        el.optionsGrid.appendChild(btn);
+      });
+
+      startTimer();
+    }
+
+    function handleAnswer(btn, picked, current) {
+      if (state.locked) return;
+      state.locked = true;
+      clearTimer();
+      state.answeredCount++;
+
+      const allBtns = [...el.optionsGrid.querySelectorAll(".option-btn")];
+      allBtns.forEach((b) => (b.disabled = true));
+
+      if (picked === current.capital) {
+        state.correctCount++;
+        state.combo++;
+        if (state.combo > state.maxCombo) state.maxCombo = state.combo;
+
+        const gained = 100 + Math.round((state.timeLeft / state.maxTime) * 100) + (state.combo >= 2 ? Math.min(state.combo * 20, 120) : 0);
+        state.score += gained;
+
+        btn.classList.add("correct");
+        allBtns.forEach((b) => { if (b !== btn) b.classList.add("dimmed"); });
+
+        triggerFlash("correct");
+        playCorrectSound(state.combo);
+        spawnFloatingScore(`+${gained}`, btn);
+
+        // 3D Celebration & Landmark Reveal!
+        bearState = "happy";
+        bearStateTimer = 1.45;
+        cameraShowcase = true;
+        showLandmark3D(current.landmark);
+
+        el.landmarkBadge.textContent = current.landmarkLabel;
+        el.landmarkBadge.className = "show glass rounded-full px-4 py-1.5 text-xs sm:text-sm font-black text-pink-600 shadow-lg";
+
+        updateHUD();
+        setTimeout(() => {
+          state.index++;
+          loadQuestion();
+        }, 1550);
+      } else {
+        state.combo = 0;
+        state.lives--;
+        btn.classList.add("wrong");
+        allBtns.forEach((b) => {
+          if (b.textContent === current.capital) b.classList.add("correct");
+          else if (b !== btn) b.classList.add("dimmed");
+        });
+
+        triggerFlash("wrong");
+        playWrongSound();
+        bearState = "sad";
+        bearStateTimer = 1.0;
+
+        el.questionCard.classList.remove("shake");
+        void el.questionCard.offsetWidth;
+        el.questionCard.classList.add("shake");
+        el.landmarkBadge.textContent = `정답은 '${current.capital}'!`;
+        el.landmarkBadge.className = "show glass rounded-full px-4 py-1.5 text-xs sm:text-sm font-black text-rose-500 shadow-lg";
+        updateHUD();
+
+        setTimeout(() => {
+          state.index++;
+          loadQuestion();
+        }, 1150);
+      }
+    }
+
+    function handleTimeout() {
+      if (state.locked) return;
+      state.locked = true;
+      state.answeredCount++;
+      state.combo = 0;
+      state.lives--;
+
+      const current = state.deck[state.index];
+      const allBtns = [...el.optionsGrid.querySelectorAll(".option-btn")];
+      allBtns.forEach((b) => {
+        b.disabled = true;
+        if (b.textContent === current.capital) b.classList.add("correct");
+        else b.classList.add("dimmed");
+      });
+
+      triggerFlash("wrong");
+      playWrongSound();
+      bearState = "sad";
+      bearStateTimer = 1.0;
+      el.landmarkBadge.textContent = `시간 초과! 정답은 '${current.capital}'`;
+      el.landmarkBadge.className = "show glass rounded-full px-4 py-1.5 text-xs sm:text-sm font-black text-rose-500 shadow-lg";
+      updateHUD();
+
+      setTimeout(() => {
+        state.index++;
+        loadQuestion();
+      }, 1150);
+    }
+
+    function endGame() {
+      clearTimer();
+      playFanfare();
+      showScreen("result");
+      cameraShowcase = true;
+
+      const accuracy = state.answeredCount > 0 ? Math.round((state.correctCount / state.answeredCount) * 100) : 0;
+      const prevBest = getBestScore();
+      const isNew = state.score > prevBest && state.score > 0;
+      if (isNew) {
+        saveBestScore(state.score);
+        el.bestStart.textContent = state.score.toLocaleString();
+      }
+
+      el.finalScore.textContent = state.score.toLocaleString();
+      el.newRecordBadge.classList.toggle("hidden", !isNew);
+      el.statAccuracy.textContent = `${accuracy}%`;
+      el.statCorrect.textContent = `${state.correctCount} / ${state.deck.length}`;
+      el.statCombo.textContent = `${state.maxCombo}콤보`;
+
+      let rank = "🐣 병아리 탐험가";
+      if (accuracy >= 90 && state.correctCount >= 8) rank = "👑 수도 천재 핑핑곰";
+      else if (accuracy >= 70) rank = "✈️ 세계 여행 박사님";
+      else if (accuracy >= 45) rank = "🗺️ 두근두근 지도 요정";
+      el.rankBadge.textContent = rank;
+
+      if (accuracy >= 60) {
+        bearState = "happy";
+        bearStateTimer = 2.0;
+        spawn3DBurst(0, 2.2, 0, 26);
+      }
+    }
+
+    /* =====================================================================
+       6. EVENTS & BOOTSTRAP
+       ===================================================================== */
+    document.querySelectorAll(".diff-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        playClickSound();
+        document.querySelectorAll(".diff-btn").forEach((b) => b.classList.remove("selected"));
+        btn.classList.add("selected");
+        selectedMode = btn.dataset.mode;
+      });
+    });
+
+    document.getElementById("start-btn").addEventListener("click", startGame);
+    document.getElementById("retry-btn").addEventListener("click", startGame);
+    document.getElementById("home-btn").addEventListener("click", () => {
+      playClickSound();
+      clearTimer();
+      cameraShowcase = false;
+      clearLandmark3D();
+      showScreen("start");
+    });
+
+    document.getElementById("sound-toggle").addEventListener("click", () => {
+      soundEnabled = !soundEnabled;
+      document.getElementById("sound-icon").textContent = soundEnabled ? "🔊" : "🔇";
+      document.getElementById("sound-text").textContent = soundEnabled ? "ON" : "OFF";
+      if (soundEnabled) playClickSound();
+    });
+
+    window.addEventListener("load", () => {
+      init3D();
+      animate3D();
+    });
+  </script>
+</body>
+</html>
