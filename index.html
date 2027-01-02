@@ -484,7 +484,7 @@ const FLAGS_OK = (() => { try { const c=document.createElement("canvas"); c.widt
    2. 소리: 박자 시계 + 동요 멜로디 배경음악 + 북소리
    ===================================================================== */
 const opt = Object.assign({mode:"speed",lv:"easy",region:"all",bgm:true,sfx:true}, store.get("pingping-opt")||{});
-let ac=null, master, bgmBus, sfxBus, synBus, echo, noiseBuf, usePerf=false;
+let ac=null, master, bgmBus, sfxBus, orch, noiseBuf, usePerf=false;
 function initAudio(){
   if (ac) return;
   const C = window.AudioContext||window.webkitAudioContext; if(!C) return;
@@ -493,13 +493,17 @@ function initAudio(){
     wire();
   } catch(e){ ac=null; }
 }
-/* 소리 길: 신시사이저(synBus)는 킥이 칠 때마다 살짝 눌려서 '둠칫' 펌핑이 생김. echo는 멜로디 메아리 */
+/* 소리 길: 악기(orch: 왼쪽 현, 가운데 목관·저음, 오른쪽 금관) → 연주회장 울림 → 배경음악 */
 function wire(){
   master = ac.createDynamicsCompressor(); master.threshold.value=-9; master.ratio.value=5; master.attack.value=.003; master.release.value=.14; master.connect(ac.destination);
   bgmBus = ac.createGain(); bgmBus.gain.value = opt.bgm?.5:0; bgmBus.connect(master);
   sfxBus = ac.createGain(); sfxBus.gain.value = opt.sfx?1:0; sfxBus.connect(master);
-  synBus = ac.createGain(); const lp=ac.createBiquadFilter(); lp.type="lowpass"; lp.frequency.value=5200; synBus.connect(lp).connect(bgmBus);
-  echo = ac.createDelay(1); echo.delayTime.value=.3; const fb=ac.createGain(), wet=ac.createGain(); fb.gain.value=.3; wet.gain.value=.26; echo.connect(fb).connect(echo); echo.connect(wet).connect(synBus);
+  const sum=ac.createGain(), lp=ac.createBiquadFilter(); lp.type="lowpass"; lp.frequency.value=8500; sum.connect(lp).connect(bgmBus);
+  orch={}; [["L",-.38],["C",0],["R",.34]].forEach(([k,v])=>{const g=orch[k]=ac.createGain(); if(ac.createStereoPanner){const p=ac.createStereoPanner();p.pan.value=v;g.connect(p).connect(sum)}else g.connect(sum)});
+  if(!LOW){ // 연주회장 울림 (보급형 기기에서는 생략)
+    const n=ac.sampleRate*1.5|0,ir=ac.createBuffer(2,n,ac.sampleRate),cv=ac.createConvolver(),wet=ac.createGain();
+    for(let c=0;c<2;c++){const d=ir.getChannelData(c);let y=0;for(let i=0;i<n;i++){const x=i/n;y+=(Math.random()*2-1-y)*(.55-.42*x);d[i]=i<ac.sampleRate*.012?0:y*Math.pow(1-x,1.5)*Math.exp(-4.2*x)}}
+    cv.buffer=ir; wet.gain.value=.34; lp.connect(cv).connect(wet).connect(bgmBus); }
   noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
   const d = noiseBuf.getChannelData(0); for(let i=0;i<d.length;i++) d[i]=Math.random()*2-1;
 }
@@ -545,24 +549,24 @@ const sfx = {
   no(){ if(!this.ready())return; const t=ac.currentTime; osc(sfxBus,"sawtooth",150,92,t,.4,.2); osc(sfxBus,"sine",330,205,t,.6,.25); },
   pop(){ if(!this.ready())return; const t=ac.currentTime; noise(sfxBus,"highpass",800,.5,t,.35,.7); osc(sfxBus,"sine",500,60,t,.3,.6); [0,4,7,12,16].map(x=>x+song.tune.key+12).forEach((m,i)=>osc(sfxBus,"triangle",hz(m),hz(m),t+.08+i*.06,.35,.18)); },
   fan(){ if(!this.ready())return; const t=ac.currentTime; [0,4,7,12,7,12].map(x=>x+song.tune.key).forEach((m,i)=>{const x=t+[0,.14,.28,.42,.62,.76][i];osc(sfxBus,"triangle",hz(m),hz(m),x,i>4?.9:.24,.24);kung(sfxBus,x,.5)}); },
-  bell(m){ if(!this.ready())return; const t=ac.currentTime; osc(sfxBus,"triangle",hz(m+12),hz(m+12),t,.45,.3); osc(sfxBus,"sine",hz(m+24),hz(m+24),t,.25,.12); },
-  drop(){ if(!this.ready())return; const t=ac.currentTime; osc(sfxBus,"sine",130,34,t,.9,.8); noise(sfxBus,"highpass",4200,.4,t,1.1,.3); [0,4,7,12,16,19,24].forEach((s,i)=>osc(sfxBus,"sawtooth",hz(song.tune.key+s),hz(song.tune.key+s),t+i*.035,.3,.07)); },
+  bell(m){ if(!this.ready())return; const t=ac.currentTime; ins("glock",m+12,t,.8,.42,sfxBus); },
+  drop(){ if(!this.ready())return; const t=ac.currentTime,k=song.tune.key; cymbal(sfxBus,t,1); drumLow(sfxBus,t,1); ins("timp",k-24,t,1.2,.8,sfxBus); [-12,-5,0,4,7,12].forEach(x=>ins(x<0?"horn":"tpt",k+x,t,.9,.2,sfxBus)); [0,4,7,12,16,19,24].forEach((x,i)=>ins("glock",k+12+x,t+i*.04,.8,.16,sfxBus)); },
   tick(){ this.ready()&&osc(sfxBus,"square",1500,1500,ac.currentTime,.05,.08) }
 };
 /* 저작권 보호기간이 끝난 동요의 멜로디만 옮김 (가사·음원은 쓰지 않음)
    표기: 계이름 숫자(1=도 … 7=시), ' 한 옥타브 위, # 반음 위, 0 쉼, :길이(박, 생략하면 1박). key는 도의 높이, meter는 몇 박자 */
 const TUNES=[
- {name:"작은 별",style:"edm",key:67,meter:4,mel:"1 1 5 5 6 6 5:2 4 4 3 3 2 2 1:2 5 5 4 4 3 3 2:2 5 5 4 4 3 3 2:2 1 1 5 5 6 6 5:2 4 4 3 3 2 2 1:2"},
- {name:"나비야",style:"disco",key:67,meter:4,mel:"5 3 3:2 4 2 2:2 1 2 3 4 5 5 5:2 5 3 3 3 4 2 2:2 1 3 5 5 3 3 3:2 2 2 2 2 2 3 4:2 3 3 3 3 3 4 5:2 5 3 3:2 4 2 2:2 1 3 5 5 3 3 3:2"},
- {name:"비행기",style:"edm",key:69,meter:4,mel:"3 2 1 2 3 3 3:2 2 2 2:2 3 5 5:2 3 2 1 2 3 3 3:2 2 2 3 2 1:4"},
- {name:"생일 축하합니다",style:"disco",key:65,meter:3,mel:"0:2 5,:.5 5,:.5 6, 5, 1 7,:2 5,:.5 5,:.5 6, 5, 2 1:2 5,:.5 5,:.5 5 3 1 7, 6, 4:.5 4:.5 3 1 2 1:3"},
- {name:"징글벨",style:"edm",key:67,meter:4,mel:"3 3 3:2 3 3 3:2 3 5 1:1.5 2:.5 3:4 4 4 4:1.5 4:.5 4 3 3 3:.5 3:.5 3 2 2 3 2:2 5:2 3 3 3:2 3 3 3:2 3 5 1:1.5 2:.5 3:4 4 4 4:1.5 4:.5 4 3 3 3:.5 3:.5 5 5 4 2 1:4"},
- {name:"런던 브리지",style:"disco",key:67,meter:4,mel:"5:1.5 6:.5 5 4 3 4 5:2 2 3 4:2 3 4 5:2 5:1.5 6:.5 5 4 3 4 5:2 2:2 5:2 3 1:3"},
- {name:"머리 어깨 무릎 발",style:"trot",key:62,meter:4,mel:"5:2 6:.5 5:.5 4#:.5 5:.5 3 5:.5 5:.5 5:2 5:2 6:.5 5:.5 4#:.5 5:.5 2 5:.5 5:.5 5 5:.5 4:.5 3:.5 2:.5 1:.5 3:.5 5:1.5 1':.5 2':.5 1':.5 7:.5 1':.5 6:2 7:2 7:.5 5:.5 6:.5 7:.5 1' 1':.5 1':.5 1':2"},
- {name:"올드 맥도날드",style:"trot",key:67,meter:4,mel:"1 1 1 5, 6, 6, 5,:2 3 3 2 2 1:3 5, 1 1 1 5, 6, 6, 5,:2 3 3 2 2 1:3 5,:.5 5,:.5 1 1 1 5,:.5 5,:.5 1 1 1:2 1:.5 1:.5 1 1:.5 1:.5 1 1:.5 1:.5 1:.5 1:.5 1 1 1 1 1 5, 6, 6, 5,:2 3 3 2 2 1:4"},
- {name:"고향의 봄",style:"trot",key:62,meter:4,mel:"5 5 3:.5 4:.5 5 6 6 5:2 5 1' 3' 2':.5 1':.5 2':4 3' 3' 2' 2' 1' 2':.5 1':.5 6 6 5 5 5 3:.5 2:.5 1:4 2 2 3 1 2 2 3 5 6 1' 3' 2':.5 1':.5 2':4 3' 3' 2' 2' 1' 2':.5 1':.5 6 6 5 5 5 3:.5 2:.5 1:4"}
+ {name:"작은 별",style:"sym",key:67,meter:4,mel:"1 1 5 5 6 6 5:2 4 4 3 3 2 2 1:2 5 5 4 4 3 3 2:2 5 5 4 4 3 3 2:2 1 1 5 5 6 6 5:2 4 4 3 3 2 2 1:2"},
+ {name:"나비야",style:"dance",key:67,meter:4,mel:"5 3 3:2 4 2 2:2 1 2 3 4 5 5 5:2 5 3 3 3 4 2 2:2 1 3 5 5 3 3 3:2 2 2 2 2 2 3 4:2 3 3 3 3 3 4 5:2 5 3 3:2 4 2 2:2 1 3 5 5 3 3 3:2"},
+ {name:"비행기",style:"sym",key:69,meter:4,mel:"3 2 1 2 3 3 3:2 2 2 2:2 3 5 5:2 3 2 1 2 3 3 3:2 2 2 3 2 1:4"},
+ {name:"생일 축하합니다",style:"waltz",key:65,meter:3,mel:"0:2 5,:.5 5,:.5 6, 5, 1 7,:2 5,:.5 5,:.5 6, 5, 2 1:2 5,:.5 5,:.5 5 3 1 7, 6, 4:.5 4:.5 3 1 2 1:3"},
+ {name:"징글벨",style:"sym",key:67,meter:4,mel:"3 3 3:2 3 3 3:2 3 5 1:1.5 2:.5 3:4 4 4 4:1.5 4:.5 4 3 3 3:.5 3:.5 3 2 2 3 2:2 5:2 3 3 3:2 3 3 3:2 3 5 1:1.5 2:.5 3:4 4 4 4:1.5 4:.5 4 3 3 3:.5 3:.5 5 5 4 2 1:4"},
+ {name:"런던 브리지",style:"dance",key:67,meter:4,mel:"5:1.5 6:.5 5 4 3 4 5:2 2 3 4:2 3 4 5:2 5:1.5 6:.5 5 4 3 4 5:2 2:2 5:2 3 1:3"},
+ {name:"머리 어깨 무릎 발",style:"march",key:62,meter:4,mel:"5:2 6:.5 5:.5 4#:.5 5:.5 3 5:.5 5:.5 5:2 5:2 6:.5 5:.5 4#:.5 5:.5 2 5:.5 5:.5 5 5:.5 4:.5 3:.5 2:.5 1:.5 3:.5 5:1.5 1':.5 2':.5 1':.5 7:.5 1':.5 6:2 7:2 7:.5 5:.5 6:.5 7:.5 1' 1':.5 1':.5 1':2"},
+ {name:"올드 맥도날드",style:"march",key:67,meter:4,mel:"1 1 1 5, 6, 6, 5,:2 3 3 2 2 1:3 5, 1 1 1 5, 6, 6, 5,:2 3 3 2 2 1:3 5,:.5 5,:.5 1 1 1 5,:.5 5,:.5 1 1 1:2 1:.5 1:.5 1 1:.5 1:.5 1 1:.5 1:.5 1:.5 1:.5 1 1 1 1 1 5, 6, 6, 5,:2 3 3 2 2 1:4"},
+ {name:"고향의 봄",style:"march",key:62,meter:4,mel:"5 5 3:.5 4:.5 5 6 6 5:2 5 1' 3' 2':.5 1':.5 2':4 3' 3' 2' 2' 1' 2':.5 1':.5 6 6 5 5 5 3:.5 2:.5 1:4 2 2 3 1 2 2 3 5 6 1' 3' 2':.5 1':.5 2':4 3' 3' 2' 2' 1' 2':.5 1':.5 6 6 5 5 5 3:.5 2:.5 1:4"}
 ];
-const STYLES={edm:{icon:"🎧",label:"EDM 댄스",duck:.25},disco:{icon:"🕺",label:"펑키 디스코",duck:.6},trot:{icon:"🎉",label:"뽕짝 트로트",duck:.75}};
+const STYLES={sym:{icon:"🎻",label:"교향곡"},dance:{icon:"🎼",label:"경쾌한 춤곡"},march:{icon:"🎺",label:"행진곡"},waltz:{icon:"🎻",label:"왈츠"}};
 const CHORDS={0:[0,4,7],5:[5,9,0],7:[7,11,2]};
 TUNES.forEach(T=>{ // 음표 목록과 마디별 반주 화음 준비
   let p=0; T.notes=[]; T.mel.split(" ").forEach(k=>{const [n,d]=k.split(":"),len=+(d||1); if(n[0]!=="0")T.notes.push({at:p,len,m:T.key+[0,2,4,5,7,9,11][n[0]-1]+(n.includes("#")?1:0)+(n.includes("'")?12:0)-(n.includes(",")?12:0)}); p+=len});
@@ -572,7 +576,7 @@ TUNES.forEach(T=>{ // 음표 목록과 마디별 반주 화음 준비
 });
 let lastTune=null; const nextTune=()=>lastTune=pick(TUNES.filter(t=>t!==lastTune));
 let song={bpm:100,t0:0,step:0,on:false,tune:TUNES[0],start:0};
-function playSong(bpm,delay=.15,tune=nextTune(),start=0){ song={bpm:bpm*(tune.meter===3?1.2:1),t0:clock.now()+delay,step:0,on:true,tune,start}; if(ac&&echo)echo.delayTime.value=Math.min(.9,45/song.bpm); }
+function playSong(bpm,delay=.15,tune=nextTune(),start=0){ song={bpm:bpm*(tune.meter===3?1.2:1),t0:clock.now()+delay,step:0,on:true,tune,start}; }
 const beatNow = p => (clock.now(p)-song.t0)*song.bpm/60;
 /* 지금 박자에 울려야 할 멜로디 음 */
 function noteAt(beat){const T=song.tune,p=(((beat-song.start+.2)%T.len)+T.len)%T.len;let r=T.notes[0];for(const n of T.notes)if(n.at<=p)r=n;return r.m}
@@ -581,53 +585,95 @@ function rhythm(b,len,minGap){const T=song.tune,out=[];for(let h=0;h<len*2;h++){
   if(out.length<3)for(let i=0;i<len;i++)if(!out.includes(i))out.push(i); return out.sort((x,y)=>x-y)}
 /* 신나는 정도 0~3. 콤보가 쌓이면 악기가 하나씩 늘고 무대도 달아오름 */
 const heatNow=()=>app.dataset.screen==="menu"?1:!G||G.over?2:G.fever?3:G.combo>=10?2:G.combo>=5?1:0;
-const kick=(t,v)=>{osc(bgmBus,"sine",190,46,t,.3,1.05*v,.002);osc(bgmBus,"triangle",320,70,t,.07,.4*v,.001);noise(bgmBus,"lowpass",2600,.6,t,.018,.35*v)};
-const clap=(t,v)=>{[0,.011,.023].forEach((d,i)=>noise(bgmBus,"bandpass",1500,.8,t+d,i===2?.17:.02,.75*v));};
-const snare=(t,v)=>{noise(bgmBus,"highpass",1700,.6,t,.13,.5*v);osc(bgmBus,"triangle",235,150,t,.1,.45*v,.001)};
-const hat=(t,v,open)=>noise(bgmBus,"highpass",8200,.7,t,open?.17:.04,v);
-const crash=(t,v)=>{noise(bgmBus,"highpass",5200,.4,t,1.2,.34*v);noise(bgmBus,"bandpass",3400,.5,t,.5,.2*v)};
-const tom=(t,f,v)=>osc(bgmBus,"sine",f*1.7,f,t,.2,.7*v,.002);
-/* 멜로디 악기: det 두 겹 벌림, vib 떨림, grace 꺾는 음 */
-function lead(type,m,t,d,vol,{det=0,vib=0,grace=0,wet=true}={}){
-  const g=ac.createGain(); g.gain.setValueAtTime(.0001,t); g.gain.exponentialRampToValueAtTime(vol,t+.008); g.gain.setTargetAtTime(vol*.62,t+.03,.07); g.gain.setTargetAtTime(.0001,t+Math.max(.05,d-.03),.022); g.connect(synBus); if(wet)g.connect(echo);
-  const end=t+d+.14, all=(det?[-det,det]:[0]).map(c=>{const o=ac.createOscillator(); o.type=type; o.detune.value=c; if(grace){o.frequency.setValueAtTime(hz(m+grace),t);o.frequency.exponentialRampToValueAtTime(hz(m),t+.07)}else o.frequency.value=hz(m); o.connect(g); o.start(t); o.stop(end); return o});
-  if(vib&&d>.28){const l=ac.createOscillator(),k=ac.createGain(); l.frequency.value=6.2; k.gain.setValueAtTime(0,t+.1); k.gain.linearRampToValueAtTime(vib,t+.3); l.connect(k); all.forEach(o=>k.connect(o.detune)); l.start(t); l.stop(end)}
+/* =====================================================================
+   관현악기: 배음을 직접 쌓아 악기 소리를 만들어 둠 (녹음 음원을 쓰지 않음)
+   w1/w2 어두운·밝은 음색, n 연주자 수, det 음정 벌어짐(센트), vib 떨림, att 첫소리(초), dec 줄어드는 시간(0이면 계속), air 숨·활 소리
+   ===================================================================== */
+const bump=(f,c,w)=>Math.exp(-Math.pow(Math.log2(f/c)/w,2));
+const strW=(n,f)=>1/n*(.55+.9*bump(f,520,.7)+.7*bump(f,1150,.5)+.8*bump(f,2800,.6))/(1+Math.pow(f/5200,2)), pluckW=(n,f)=>Math.abs(Math.sin(n*.56))/n/(1+Math.pow(f/3800,2)), dark=(n,f)=>1/Math.pow(n,2.4);
+const ORCH={
+  vln:{w1:strW,n:5,det:13,vib:.0042,att:.045,skip:.028,air:.02,pan:"L",len:2.3,rel:.07},
+  cel:{w1:(n,f)=>1/n*(.6+.9*bump(f,260,.8)+.7*bump(f,800,.8))/(1+Math.pow(f/3000,2)),n:3,det:9,vib:.003,att:.03,air:.025,pan:"C",len:2.3,rel:.06},
+  fl:{w1:(n,f)=>[0,1,.42,.16,.06,.03][n]||0,n:1,det:0,vib:.0045,att:.035,air:.05,pan:"C",len:2.3,rel:.05},
+  cl:{w1:(n,f)=>(n%2?1:.1)/Math.pow(n,1.05)/(1+Math.pow(f/2600,2)),n:1,det:0,vib:.0012,att:.03,air:.012,pan:"C",len:2.3,rel:.05},
+  tpt:{w1:(n,f)=>1/Math.pow(n,1.9),w2:(n,f)=>(.25/n+bump(f,1350,1))/(1+Math.pow(f/5500,3)),n:2,det:5,vib:.0022,att:.022,air:.008,pan:"R",len:2.3,rel:.05},
+  horn:{w1:(n,f)=>1/Math.pow(n,2),w2:(n,f)=>(.5/n+bump(f,480,.9))/(1+Math.pow(f/1900,3)),n:3,det:7,vib:.001,att:.035,skip:.015,air:.006,pan:"R",len:2.3,rel:.07},
+  tuba:{w1:(n,f)=>1/Math.pow(n,1.7),w2:(n,f)=>(.6/n+bump(f,260,.9))/(1+Math.pow(f/1100,3)),n:1,det:0,vib:0,att:.025,air:.01,pan:"R",len:1.6,rel:.06},
+  pizz:{w1:dark,w2:pluckW,n:2,det:6,vib:0,att:.002,dec:.16,air:.03,pan:"L",len:.9,rel:.1},
+  harp:{w1:dark,w2:pluckW,n:1,det:0,vib:0,att:.002,dec:.42,air:.012,pan:"L",len:1.5,rel:.2},
+  glock:{modes:[[1,1,.5],[2.756,.4,.2],[5.404,.22,.08]],pan:"R",len:1.5,rel:.25},
+  timp:{modes:[[1,1,.42],[1.5,.55,.3],[1.99,.35,.22],[2.44,.2,.15],[.5,.25,.1]],hit:.5,pan:"C",len:1.5,rel:.2}
+};
+const BANK={},ISR=24000;
+function makeTone(name,m){
+  const I=ORCH[name],N=I.len*ISR|0,out=new Float32Array(N),f0=hz(m);
+  if(I.modes) I.modes.forEach(([r,a,d])=>{const w=6.2832*f0*r/ISR;if(f0*r>11000)return;for(let i=0;i<N;i++)out[i]+=Math.sin(w*i)*a*Math.exp(-i/ISR/d)});
+  else{
+    const Z=2048,table=w=>{const t=new Float32Array(Z+1);let p=0;for(let n=1;n<=32&&n*f0<9800;n++){const a=w(n,n*f0);if(a<.001)continue;p+=a*a;const ph=n*n*.7;for(let i=0;i<=Z;i++)t[i]+=a*Math.sin(6.28318530718*n*i/Z+ph)}p=1/Math.sqrt(p||1);for(let i=0;i<=Z;i++)t[i]*=p;return t};
+    const A=table(I.w1),B=I.w2?table(I.w2):null;
+    for(let v=0;v<I.n;v++){const c=I.n>1?(v/(I.n-1)*2-1)*I.det:0,step=f0*Math.pow(2,c/1200)*Z/ISR,vr=5.1+v*.37,vp=v*2.1;let ph=(v*739)%Z,st=step,br=0;
+      for(let i=0;i<N;i++){ if(!(i&31)){const t=i/ISR;st=step*(1+I.vib*Math.min(1,Math.max(0,t-.12)*4)*Math.sin(6.2832*vr*t+vp));br=I.dec?Math.exp(-t/(I.dec*.45)):.35+.65*Math.min(1,t/(I.att*2.2))-.25*Math.min(1,Math.max(0,t-.09)*3)}
+        const k=ph|0,q=ph-k;let y=A[k]+(A[k+1]-A[k])*q;if(B)y+=(B[k]+(B[k+1]-B[k])*q-y)*br;out[i]+=y;ph+=st;if(ph>=Z)ph-=Z}}
+  }
+  let lp=0,pk=0;const air=I.air||0;
+  for(let i=0;i<N;i++){const t=i/ISR,x=Math.random()*2-1;lp+=(x-lp)*.35;
+    if(!I.modes){out[i]=out[i]/Math.sqrt(I.n)+(x-lp)*air*(I.dec?4*Math.exp(-t/.012):1+3*Math.exp(-t/.05));out[i]*=Math.min(1,t/I.att)*(I.dec?Math.exp(-t/I.dec):.78+.22*Math.exp(-Math.max(0,t-I.att)/.12))}
+    else if(I.hit)out[i]+=lp*I.hit*3*Math.exp(-t/.018);
+    out[i]*=Math.min(1,(N-i)/600);pk=Math.max(pk,Math.abs(out[i]))}
+  for(let i=0;i<N;i++)out[i]/=pk;return out;
 }
-const bass=(m,t,d,v)=>{const f=hz(m);osc(synBus,"sawtooth",f,f,t,d,.3*v,.005);osc(synBus,"square",f,f,t,d*.7,.09*v,.004);osc(synBus,"sine",f,f,t,d,.42*v,.005)};
-const stab=(T,ch,t,d,v,type="sawtooth")=>ch.forEach(c=>osc(synBus,type,hz(T.key+(c>7?c-12:c)),hz(T.key+(c>7?c-12:c)),t,d,v,.004));
+const near4=m=>Math.round(m/4)*4, tone=(name,b)=>BANK[name+b]||(BANK[name+b]=makeTone(name,b));
+/* 악기 하나가 한 음 연주: 가장 가까운 음을 살짝 당겨 씀 */
+function ins(name,m,t,d,v,bus){
+  const I=ORCH[name],b=near4(m);let k=tone(name,b);if(k.length!==undefined&&!k.getChannelData){const x=ac.createBuffer(1,k.length,ISR);x.getChannelData(0).set(k);k=BANK[name+b]=x}
+  const o=ac.createBufferSource(),g=ac.createGain(),e=t+Math.max(.04,d); o.buffer=k;o.playbackRate.value=Math.pow(2,(m-b)/12);
+  v*=.93+Math.random()*.14; g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+.003);g.gain.setValueAtTime(v,e);g.gain.setTargetAtTime(0,e,I.rel); o.connect(g).connect(bus||orch[I.pan]);o.start(t,I.skip||0);o.stop(e+I.rel*6);
+}
+/* 쉬는 시간에 조금씩 미리 만들어 둠 */
+const warm=[];[["vln",56,92],["fl",72,92],["pizz",36,76],["cel",36,64],["cl",56,80],["tpt",56,84],["horn",44,72],["tuba",36,56],["harp",72,100],["glock",72,104],["timp",36,48]].forEach(([n,a,b])=>{for(let m=a;m<=b;m+=4)warm.push([n,m])});
+(function w(){const x=warm.shift();if(!x)return;tone(x[0],x[1]);setTimeout(w,app.dataset.screen==="menu"?25:120)})();
+/* 타악기 */
+const snare=(t,v)=>{noise(orch.C,"bandpass",2400,.5,t,.11,.5*v);noise(orch.C,"highpass",5200,.5,t,.15,.24*v);osc(orch.C,"triangle",215,175,t,.08,.3*v,.001)};
+const cymbal=(bus,t,v)=>{noise(bus,"highpass",4300,.3,t,1.3,.3*v);noise(bus,"bandpass",7600,.8,t,.8,.22*v);noise(bus,"bandpass",2900,1,t,.28,.14*v)};
+const drumLow=(bus,t,v)=>{osc(bus,"sine",92,52,t,.5,.85*v,.004);noise(bus,"lowpass",420,.5,t,.07,.8*v)};
+const triangle=(t,v)=>[4150,6230,8890].forEach((f,i)=>osc(orch.R,"sine",f,f,t,.4-i*.09,v*(.05-i*.012),.001));
+const tamb=(t,v)=>noise(orch.L,"highpass",7600,.8,t,.06,.16*v);
 /* 16분음표 한 칸 연주. i 노래 시작부터 몇 칸째, q 한 칸 길이(초), heat 신나는 정도, build 박 터뜨리기 진행(0~1, 아니면 -1) */
 function playStep(T,i,t,q,heat,build){
-  if(i<0){ if(i>=-4)snare(t,.35+(i+4)*.16); return }
-  const B=T.meter*4,p=i%(T.len*4),bar=Math.floor(p/B),s=p-bar*B,bt=s>>2,sub=s&3,st=T.style,r=T.bars[bar],root=T.key-24+r,ch=CHORDS[r],n=sub%2?null:T.on.get(p/2),back=T.meter===4?bt%2===1:bt>0,fill=bar%4===3&&bt===T.meter-1;
-  const tt=st==="disco"&&sub%2?t+q*.16:t;                            // 디스코는 살짝 흔들리는 그루브
-  // 멜로디
-  if(n){ const d=Math.min(2,n.len*q*4)*.9;
-    if(st==="edm"){ lead("sawtooth",n.m,t,d,.17,{det:9}); lead("square",n.m-12,t,d*.8,.06,{wet:false}); if(heat>=2)lead("sawtooth",n.m+12,t,d*.7,.06,{det:14}); }
-    else if(st==="disco"){ lead("square",n.m,t,d*.75,.13,{det:5}); lead("triangle",n.m+12,t,d*.5,.14); if(heat>=2)lead("sawtooth",n.m,t,d*.6,.09,{det:12}); }
-    else { lead("sawtooth",n.m,t,d,.15,{det:6,vib:38,grace:n.len>=1?-2:0}); lead("square",n.m,t,d,.06,{vib:38,wet:false}); if(heat>=2)lead("square",n.m+12,t,d*.8,.05,{vib:30}); }
-    osc(bgmBus,"sine",hz(n.m),hz(n.m),t,d,.17,.006); }
-  // 박 터뜨리기: 스네어가 점점 촘촘해지며 몰아침
-  if(build>=0){ if(build>.5||sub%2===0)snare(t,.25+build*.5); if(build<.75&&!sub)kick(t,.75); if(!sub)bass(root,t,q*1.5,.8); stab(T,[ch[i%3]+(build>.5?12:0)],t,q*.9,.07+build*.06,"square"); return }
-  if(s===0&&bar%8===0)crash(t,.8);
-  // 킥과 펌핑
-  const k=st==="trot"?(!sub&&(T.meter===3?bt===0:bt%2===0))||(heat>=2&&s===B-2):!sub||(st==="disco"&&s===7)||(st==="edm"&&heat>=2&&s===B-2&&bar%2===1);
-  if(k){ kick(t,sub?.6:.95); const g=synBus.gain; g.setValueAtTime(STYLES[st].duck,t); g.linearRampToValueAtTime(1,t+q*1.9); }
-  // 박수·스네어·심벌
-  if(st==="trot"){ if(back&&!sub)snare(t,.75); if(T.meter===4&&bt===3&&sub>=2)snare(t,.45); if(sub===2)hat(t,.13,true); if(heat>=1)hat(t,sub?.07:.11); if(heat>=1&&back&&!sub)clap(t,.5); }
-  else { if(back&&!sub){clap(t,.62);if(heat>=2)snare(t,.4)} if(sub===2)hat(t,.2,true); if(st==="disco"||heat>=1)hat(tt,sub===0?.12:.07); }
-  if(st==="disco"&&heat>=1&&[3,6,11,14].includes(s))osc(bgmBus,"square",845,845,tt,.06,.05,.001);       // 카우벨
-  if(fill&&bar%8===7)tom(t,[210,170,135,105][sub],.75); else if(fill&&sub)snare(t,.28+sub*.07);
-  // 베이스
-  if(st==="edm"){ if(sub)bass(root+(sub===3&&heat?12:0),t,q*.95,sub===2?1:.62); }
-  else if(st==="disco"){ if(sub===0)bass(root,t,q*1.4,.9); else if(sub===2)bass(root+12,t,q*1.1,.75); else if(sub===3&&bt%2===1)bass(root+7,tt,q*.8,.55); }
-  else if(!sub)bass(bt%2?root-5:root,t,q*2.2,1); else if(heat>=1&&s===B-2)bass(root+2,t,q*1.4,.7);
-  // 화음
-  if(st==="trot"){ if(sub===2)stab(T,ch,t,q*1.1,.062,"square"); }
-  else if(st==="edm"){ if([0,3,6,10,13].includes(s)&&s<B)stab(T,ch,t,q*1.5,heat?.06:.042); }
-  else if([2,5,7,10,13].includes(s)&&s<B)stab(T,ch,tt,q*.7,heat?.062:.045);
-  // 달아오르면 반짝이는 분산화음
-  if(heat>=2){const a=T.key+12+ch[i%3]%12+(i%6>2?12:0);osc(synBus,heat>2?"sawtooth":"square",hz(a),hz(a),tt,q*1.1,heat>2?.055:.035,.003)}
-  if(heat>2&&!sub)noise(bgmBus,"highpass",9500,.5,t,.3,.1);
+  if(i<0){ if(i>=-4){snare(t,.3+(i+4)*.14);ins("timp",T.key-17,t,q,.2+(i+4)*.08)} return }
+  const B=T.meter*4,p=i%(T.len*4),bar=Math.floor(p/B),s=p-bar*B,bt=s>>2,sub=s&3,st=T.style,r=T.bars[bar],root=T.key-24+r,low=root<41?root+12:root,ch=CHORDS[r].map(c=>T.key+(c>7?c-12:c)),n=sub%2?null:T.on.get(p/2),fill=bar%4===3&&bt===T.meter-1;
+  const chord=(name,d,v,up=0)=>ch.forEach(c=>ins(name,c+up,t,d,v));
+  if(build>=0){ // 박 터뜨리기: 북과 현이 잘게 떨며 점점 커짐
+    snare(t,.18+build*.55); if(sub%2===0)ins("timp",root,t,q*2,.25+build*.5); if(!sub)ins("cel",low,t,q*3.6,.35+build*.2);
+    ins("vln",ch[i%3]+(build>.5?12:0),t,q*.8,.16+build*.16); if(build>.6&&!sub)chord("tpt",q*2,.12); if(n)ins("fl",n.m+12,t,q*1.8,.2); return }
+  // 멜로디: 콤보가 쌓일수록 연주자가 늘어남
+  if(n){ const d=Math.min(1.9,n.len*q*4)*.93,M=(name,up,v)=>ins(name,n.m+up,t,d,v);
+    if(st==="march"){ M("tpt",0,.34);M("cl",0,.2);if(heat>=1)M("fl",12,.17);if(heat>=2){M("vln",12,.17);M("horn",-12,.2)} }
+    else if(st==="dance"){ M("fl",12,.2);M("cl",0,.3);M("pizz",0,.22);if(heat>=1)M("vln",0,.24);if(heat>=2)M("tpt",0,.18) }
+    else if(st==="waltz"){ M("vln",0,.36);M("fl",12,.17);if(heat>=1)M("vln",12,.14);if(heat>=2)M("horn",-12,.22) }
+    else { M("vln",0,.36);M("fl",12,.15);if(heat>=1)M("vln",12,.15);if(heat>=2)M("tpt",0,.24) }
+    if(heat>2)M("glock",12,.13) }
+  const one=s===0,half=T.meter===4&&s===8;
+  if(one&&bar%(heat>2?2:heat>1?4:8)===0)cymbal(orch.C,t,heat>1?.8:.6);
+  // 팀파니와 큰북
+  if(one||(half&&heat>=1)){ins("timp",root,t,q*3,one?.5:.36);drumLow(orch.C,t,one?.55:.4)}
+  if(fill&&bar%8===7)ins("timp",sub%2?root+7:root,t,q,.3+sub*.08);
+  if(st==="march"){ // 쿵짝쿵짝 행진
+    if(!sub)ins("tuba",bt%2?low-5:low,t,q*1.9,.42); if(sub===2)chord("horn",q*1.1,.15);
+    if([0,3,4,6,8,10,11,12,14].includes(s)||(heat>=1&&s===15))snare(t,s%4?.24:.42); if(heat>=1&&bt%2===1&&!sub)cymbal(orch.R,t,.2); }
+  else if(st==="waltz"){ // 쿵 짝짝
+    if(one){ins("cel",low,t,q*3.4,.42);ins("pizz",low,t,q*3,.36)} else if(!sub){chord("pizz",q*2,.17);chord("vln",q*1.5,.08,-12);if(heat>=1)chord("horn",q*1.3,.09,-12)}
+    if(!sub&&bt)triangle(t,.6); if(heat>=1&&!sub&&bt)snare(t,.22); if(heat>=1&&sub===2)tamb(t,.5); if(fill&&heat>=1)snare(t,.2+sub*.07); }
+  else if(st==="dance"){ // 통통 튀는 현 뜯기
+    if(!sub)ins("pizz",bt%2?low+7:low,t,q*3,.46); if(!sub&&bt%2===0)ins("cel",low,t,q*1.4,.28); if(sub===2)chord("pizz",q*2,.19); if(bt%2===1&&!sub)chord("cl",q*1.1,.07);
+    tamb(t,sub===2?1:sub?.35:.6); if(!sub&&bt%2===1){triangle(t,.7);snare(t,heat?.4:.28)} if(heat>=1&&sub===2)chord("horn",q,.07); if(fill&&heat>=1)snare(t,.2+sub*.07); }
+  else { // 말 달리는 현악 리듬
+    if(!sub){ins("cel",low,t,q*1.7,.42);ins("pizz",low,t,q*2,.24)} else if(sub===2&&heat>=1)ins("cel",low+12,t,q*1.2,.2);
+    if(sub!==1)chord("vln",q*.75,sub?.085:.11,-12); if(bt%2===1&&!sub)snare(t,.42); if(heat>=1&&sub>=2)snare(t,.17);
+    if(heat>=1&&(one||half))chord("horn",q*3,.13,-12); if(fill&&sub)snare(t,.24+sub*.07); }
+  // 달아오르면 하프가 굴러가고 금관이 받쳐 줌
+  if(heat>=2){ ins("harp",ch[i%3]+12+(i%6>2?12:0),t,q*2,.17); if(one)chord("tpt",q*2.6,.09) }
+  if(heat>2){ if(!sub)triangle(t,.5); if(s===B-2||s===B-1)ins("timp",root+7,t,q,.32) }
 }
 setInterval(() => {
   if(!song.on||!ac||usePerf||ac.state!=="running") return;
@@ -935,8 +981,8 @@ function after(h,ok){
 /* 연타 악보: 16칸 = 4박 (3박자 노래는 24칸 = 6박). d 쿵, k 딱, . 쉼 */
 const BEATS={
   easy:["d...d...d.d.d...","d...d.d.d...d...","d.d.d...d.d.d...","d...d...d...d.d."],
-  normal:{edm:["d..d..d.k...k...","d.k.d.k.d.d.k...","d...k.k.d..dk...","d.d.k..dd.d.k..."],disco:["d.k.d.k.d.kkd...","d...k..dd...k...","d.d.k...d..dk.k.","d..dk...d..dk..."],trot:["d.kkd.k.d.kkd...","d.k.d.k.d.d.k.k.","d..kd.k.d..kk...","d...k.kkd...k..."]},
-  hard:{edm:["d..d..d.ddk.k...","d.ddk.d.d.ddk.k.","d.k.ddk.d.k.ddkk","d..dk..dd.ddkkkk"],disco:["d.kkd.k.ddk.d.k.","d.ddk..dd.ddk.kk","d..dk.kkd..dk.d."],trot:["d.kkd.kkd.k.dddd","d.kkd.k.d.kkddk.","d.k.dkk.d.k.dkkd"]},
+  normal:{sym:["d..d..d.k...k...","d.k.d.k.d.d.k...","d...k.k.d..dk...","d.d.k..dd.d.k..."],dance:["d.k.d.k.d.kkd...","d...k..dd...k...","d.d.k...d..dk.k.","d..dk...d..dk..."],march:["d.kkd.k.d.kkd...","d.k.d.k.d.d.k.k.","d..kd.k.d..kk...","d...k.kkd...k..."]},
+  hard:{sym:["d..d..d.ddk.k...","d.ddk.d.d.ddk.k.","d.k.ddk.d.k.ddkk","d..dk..dd.ddkkkk"],dance:["d.kkd.k.ddk.d.k.","d.ddk..dd.ddk.kk","d..dk.kkd..dk.d."],march:["d.kkd.kkd.k.dddd","d.kkd.k.d.kkddk.","d.k.dkk.d.k.dkkd"]},
   tri:{easy:["d...d...d...d...d.d.d...","d...d.d.d...d...d...d..."],normal:["d...k.k.d...d.d.k.k.d...","d.k.k...d.k.k...d.d.k..."],hard:["d.ddk.k.d.k.d.ddk.k.d.k.","d.k.kkd.d.k.kkd.d.d.k.k."]}
 };
 function bonus(b,len){
